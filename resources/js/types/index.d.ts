@@ -20,6 +20,7 @@ export type PageProps<
             viewVouchers: boolean;
             createVouchers: boolean;
             editVouchers: boolean;
+            printVouchers: boolean;
             cancelVouchers: boolean;
         };
     };

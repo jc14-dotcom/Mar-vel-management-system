@@ -25,6 +25,20 @@ class PrintTemplateSettingsTest extends TestCase
                 ->where('settings.form_number', 'MCS-OP-ACC-01F3'));
     }
 
+    public function test_print_settings_default_to_the_current_office_voucher_footer(): void
+    {
+        $this->withoutVite();
+
+        $this->actingAs($this->superAdmin())
+            ->get('/admin/settings')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->where('settings.company_name', 'Mar-Vel Construction & Supply')
+                ->where('settings.effective_date', '2026-04-01')
+                ->where('settings.template_revision', '0')
+                ->where('settings.procedural_notices', 'THIS IS A PART OF THE PROCEDURE SHEET AND IS NOT TO BE DISCARDED UNLESS BY A REVISED ISSUE. NOT TO BE REPRODUCED WITHOUT PERMISSION.'));
+    }
+
     public function test_super_admin_can_update_print_template_settings_and_audit_the_change(): void
     {
         $admin = $this->superAdmin();
@@ -51,11 +65,11 @@ class PrintTemplateSettingsTest extends TestCase
         $this->assertSame($after, AppSetting::query()->sole()->value);
         $this->assertSame([
             'before' => [
-                'company_name' => '',
+                'company_name' => 'Mar-Vel Construction & Supply',
                 'form_number' => 'MCS-OP-ACC-01F3',
-                'effective_date' => '',
-                'template_revision' => '1',
-                'procedural_notices' => '',
+                'effective_date' => '2026-04-01',
+                'template_revision' => '0',
+                'procedural_notices' => 'THIS IS A PART OF THE PROCEDURE SHEET AND IS NOT TO BE DISCARDED UNLESS BY A REVISED ISSUE. NOT TO BE REPRODUCED WITHOUT PERMISSION.',
             ],
             'after' => $after,
         ], AuditEvent::query()->where('action', 'settings.print_template_updated')->sole()->metadata);

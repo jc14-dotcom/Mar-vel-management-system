@@ -5,7 +5,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import type { PageProps } from '@/types';
 import { useRealtimeUpdates } from '@/useRealtimeUpdates';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 interface VoucherRow {
     id: number;
@@ -44,6 +44,15 @@ const props = defineProps<{
 const page = usePage<PageProps>();
 const search = ref(props.filters.search);
 const status = ref(props.filters.status ?? '');
+const selectedVoucherIds = ref<number[]>([]);
+const csrfToken = typeof document === 'undefined'
+    ? ''
+    : document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+const selectableVouchers = computed(() => props.vouchers.data.filter((voucher) =>
+    ['draft', 'reprint_required'].includes(voucher.status),
+));
+const allSelectableVouchersSelected = computed(() => selectableVouchers.value.length > 0
+    && selectableVouchers.value.every((voucher) => selectedVoucherIds.value.includes(voucher.id)));
 const paginationSummary = computed(() => props.vouchers.total === 0
     ? 'No vouchers found'
     : `Showing ${props.vouchers.from}–${props.vouchers.to} of ${props.vouchers.total}`);
@@ -67,8 +76,19 @@ const applyFilters = () => {
 const clearFilters = () => {
     search.value = '';
     status.value = '';
+    selectedVoucherIds.value = [];
     applyFilters();
 };
+
+const toggleAllSelectableVouchers = () => {
+    selectedVoucherIds.value = allSelectableVouchersSelected.value
+        ? []
+        : selectableVouchers.value.map((voucher) => voucher.id);
+};
+
+watch(() => props.vouchers.data.map((voucher) => voucher.id), () => {
+    selectedVoucherIds.value = [];
+});
 
 const amountLabel = (amount: string) => Number(amount).toLocaleString('en-US', {
     minimumFractionDigits: 2,
@@ -154,6 +174,35 @@ onReconnect(refreshVouchers);
                             Search
                         </button>
                     </form>
+
+                    <div v-if="page.props.auth.can.printVouchers" class="flex flex-col gap-3 border-t border-[#e1e9e3] pt-4 sm:flex-row sm:items-center sm:justify-between">
+                        <div class="flex items-center gap-3">
+                            <input
+                                id="select-all-vouchers"
+                                type="checkbox"
+                                :checked="allSelectableVouchersSelected"
+                                :disabled="selectableVouchers.length === 0"
+                                class="h-4 w-4 rounded border-[#9cac9f] text-[#16483d] focus:ring-[#16483d] disabled:cursor-not-allowed"
+                                @change="toggleAllSelectableVouchers"
+                            >
+                            <label for="select-all-vouchers" class="text-sm font-medium text-[#46554d]">Select printable vouchers on this page</label>
+                        </div>
+                        <div class="flex items-center gap-4">
+                            <p class="text-sm text-[#63716c]" aria-live="polite">{{ selectedVoucherIds.length }} selected</p>
+                            <form id="voucher-print-form" method="post" :action="route('vouchers.print.store')" target="_blank">
+                                <input type="hidden" name="_token" :value="csrfToken">
+                                <input v-for="id in selectedVoucherIds" :key="id" type="hidden" name="voucher_ids[]" :value="id">
+                            </form>
+                            <button
+                                form="voucher-print-form"
+                                type="submit"
+                                :disabled="selectedVoucherIds.length === 0"
+                                class="inline-flex min-h-10 items-center justify-center rounded-lg bg-[#16483d] px-4 text-sm font-semibold text-white hover:bg-[#0f382f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b44e] disabled:cursor-not-allowed disabled:bg-[#aebbb1]"
+                            >
+                                Generate print PDF
+                            </button>
+                        </div>
+                    </div>
                 </div>
 
                 <div v-if="vouchers.data.length" class="divide-y divide-[#eaf0eb]">
@@ -162,6 +211,19 @@ onReconnect(refreshVouchers);
                         :key="voucher.id"
                         class="flex flex-col gap-4 px-5 py-5 sm:px-7 lg:flex-row lg:items-center lg:justify-between"
                     >
+                        <label
+                            v-if="page.props.auth.can.printVouchers && ['draft', 'reprint_required'].includes(voucher.status)"
+                            class="flex shrink-0 items-center gap-2 text-xs font-medium text-[#63716c]"
+                        >
+                            <input
+                                v-model="selectedVoucherIds"
+                                type="checkbox"
+                                :value="voucher.id"
+                                :aria-label="`Select ${voucher.voucher_number} for printing`"
+                                class="h-4 w-4 rounded border-[#9cac9f] text-[#16483d] focus:ring-[#16483d]"
+                            >
+                            Print
+                        </label>
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-3">
                                 <h3 class="font-semibold text-[#16201d]">{{ voucher.voucher_number }}</h3>

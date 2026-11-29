@@ -50,11 +50,21 @@ interface VoucherFormData {
     items: VoucherItem[];
 }
 
+interface PrintSettings {
+    company_name: string;
+    form_number: string;
+    effective_date: string;
+    template_revision: string;
+    procedural_notices: string;
+}
+
 const props = defineProps<{
     voucher: VoucherRecord | null;
     projects: ProjectOption[];
     preparedBy: string;
     today: string;
+    printSettings: PrintSettings;
+    currentPdfUrl: string | null;
 }>();
 
 const page = usePage<PageProps>();
@@ -91,6 +101,21 @@ const isEditing = computed(() => props.voucher !== null);
 const isCancelled = computed(() => props.voucher?.status === 'cancelled');
 const needsEditReason = computed(() => ['printed', 'reprint_required'].includes(props.voucher?.status ?? ''));
 const canCancel = computed(() => page.props.auth.can.cancelVouchers && isEditing.value && !isCancelled.value);
+const canGeneratePdf = computed(() =>
+    page.props.auth.can.printVouchers
+    && isEditing.value
+    && !isCancelled.value
+    && ['draft', 'reprint_required'].includes(props.voucher?.status ?? '')
+    && !form.isDirty
+    && !form.processing);
+const csrfToken = typeof document === 'undefined'
+    ? ''
+    : document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+const effectiveDateLabel = computed(() => {
+    const [year, month, day] = props.printSettings.effective_date.split('-');
+
+    return year && month && day ? `${month}/${day}/${year}` : '';
+});
 const statusLabel = (value: string) => value.replace(/_/g, ' ');
 const matchingProject = computed(() => {
     const normalizedName = projectInput.value.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -218,7 +243,7 @@ const reloadCurrentVoucher = () => {
     }
 
     router.reload({
-        only: ['voucher', 'projects', 'preparedBy'],
+        only: ['voucher', 'projects', 'preparedBy', 'currentPdfUrl'],
         onSuccess: () => {
             if (props.voucher) {
                 applyFreshVoucher(props.voucher);
@@ -237,7 +262,9 @@ const refreshProjectOptions = () => {
 
 const refreshAfterReconnect = () => {
     router.reload({
-        only: props.voucher ? ['voucher', 'projects', 'preparedBy'] : ['projects', 'preparedBy'],
+        only: props.voucher
+            ? ['voucher', 'projects', 'preparedBy', 'currentPdfUrl']
+            : ['projects', 'preparedBy'],
         onSuccess: () => {
             if (props.voucher && props.voucher.record_version > (form.record_version ?? 0)) {
                 staleConflict.value = true;
@@ -253,6 +280,21 @@ onVoucherChanged((event) => {
         && event.voucher_id === props.voucher.id
         && event.record_version > (form.record_version ?? 0)
     ) {
+        if (event.change_type === 'printed' && !form.isDirty && !form.processing) {
+            router.reload({
+                only: ['voucher', 'currentPdfUrl'],
+                onSuccess: () => {
+                    if (props.voucher) {
+                        applyFreshVoucher(props.voucher);
+                    }
+
+                    staleConflict.value = false;
+                },
+            });
+
+            return;
+        }
+
         staleConflict.value = true;
     }
 });
@@ -274,10 +316,10 @@ onBeforeUnmount(removeInvalidListener);
     <Head :title="isEditing ? `Edit ${voucher?.voucher_number}` : 'New voucher'" />
 
     <AuthenticatedLayout>
-        <div class="mx-auto max-w-5xl">
+        <div class="mx-auto max-w-6xl">
             <PageHeader
                 :title="isEditing ? 'Edit voucher' : 'New voucher'"
-                description="Enter the voucher details and particulars. The saved total is calculated by the server."
+                description="Complete this screen in the same order and layout as the printed office voucher."
             >
                 <template #before>
                     <div class="flex flex-wrap items-center gap-2 text-sm">
@@ -293,6 +335,29 @@ onBeforeUnmount(removeInvalidListener);
                 </template>
                 <template #actions>
                     <span v-if="voucher" class="status-chip">{{ statusLabel(voucher.status) }}</span>
+                    <form
+                        v-if="canGeneratePdf && voucher"
+                        :action="route('vouchers.print.store')"
+                        method="post"
+                        target="_blank"
+                        class="screen-only"
+                    >
+                        <input type="hidden" name="_token" :value="csrfToken">
+                        <input type="hidden" name="voucher_ids[]" :value="voucher.id">
+                        <button type="submit" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#202522] px-4 py-2 text-sm font-semibold text-white hover:bg-[#39423d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b44e]">
+                            <Icon name="file-text" :size="16" />
+                            Preview and print
+                        </button>
+                    </form>
+                    <a
+                        v-if="currentPdfUrl"
+                        :href="currentPdfUrl"
+                        target="_blank"
+                        rel="noopener"
+                        class="screen-only inline-flex min-h-11 items-center justify-center rounded-lg border border-[#202522] px-4 py-2 text-sm font-semibold text-[#202522] hover:bg-white"
+                    >
+                        Open current PDF
+                    </a>
                 </template>
             </PageHeader>
 
@@ -303,7 +368,7 @@ onBeforeUnmount(removeInvalidListener);
                 </div>
                 <button
                     type="button"
-                    class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-[#16483d] px-4 text-sm font-semibold text-white hover:bg-[#0f382f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b44e] disabled:opacity-50"
+                    class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-[#16483d] px-4 text-sm font-semibold text-white hover:bg-[#0f382f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b44e]"
                     :disabled="!voucher"
                     @click="reloadCurrentVoucher"
                 >
@@ -315,184 +380,244 @@ onBeforeUnmount(removeInvalidListener);
                 {{ page.props.flash.success }}
             </div>
 
-            <form class="mt-8 space-y-6" @submit.prevent="submit">
-                <section class="panel p-5 sm:p-7" aria-labelledby="voucher-details-heading">
-                    <div class="flex items-start justify-between gap-4">
-                        <div>
-                            <h2 id="voucher-details-heading" class="text-lg font-semibold text-[#16201d]">Voucher details</h2>
-                            <p class="mt-1 text-sm text-[#63716c]">Keep the business date and Prepared By name separate from the account that created the record.</p>
-                        </div>
-                        <span v-if="voucher" class="hidden rounded-lg bg-[#f3f7f3] px-3 py-2 text-xs font-medium text-[#63716c] sm:inline-flex">
-                            Created by {{ voucher.created_by }}
-                        </span>
-                    </div>
+            <p class="screen-only mt-5 text-xs text-[#63716c] sm:hidden">Swipe sideways to view the full voucher layout.</p>
 
-                    <div class="mt-6 grid gap-5 sm:grid-cols-2">
-                        <div>
-                            <label for="voucher-date" class="block text-sm font-medium text-[#16201d]">Voucher date</label>
-                            <input id="voucher-date" v-model="form.voucher_date" type="date" required :disabled="isCancelled" class="mt-2 min-h-11 w-full rounded-xl border-[#d7e2da] bg-[#f8faf8] px-4 py-2 text-sm focus:border-[#16483d] focus:ring-[#16483d] disabled:bg-[#f3f7f3]">
-                            <InputError class="mt-1" :message="form.errors.voucher_date" />
+            <div class="voucher-canvas-scroll mt-5">
+                <form class="voucher-form" @submit.prevent="submit">
+                    <article class="voucher-paper" aria-labelledby="voucher-paper-title">
+                        <header class="voucher-paper-heading">
+                            <span v-if="voucher" class="voucher-paper-number">Voucher No. {{ voucher.voucher_number }}</span>
+                            <h2 id="voucher-paper-title">VOUCHER FORM</h2>
+                        </header>
+
+                        <div class="voucher-paper-details">
+                            <div class="voucher-paper-field voucher-paper-payee">
+                                <label for="payee">Paid to</label>
+                                <input id="payee" v-model="form.payee" type="text" maxlength="255" required :disabled="isCancelled" autocomplete="organization">
+                                <InputError :message="form.errors.payee" />
+                            </div>
+                            <div class="voucher-paper-field voucher-paper-date">
+                                <label for="voucher-date">Date</label>
+                                <input id="voucher-date" v-model="form.voucher_date" type="date" required :disabled="isCancelled">
+                                <InputError :message="form.errors.voucher_date" />
+                            </div>
                         </div>
-                        <div>
-                            <label for="payee" class="block text-sm font-medium text-[#16201d]">Paid to</label>
-                            <input id="payee" v-model="form.payee" type="text" maxlength="255" required :disabled="isCancelled" autocomplete="organization" class="mt-2 min-h-11 w-full rounded-xl border-[#d7e2da] bg-[#f8faf8] px-4 py-2 text-sm focus:border-[#16483d] focus:ring-[#16483d] disabled:bg-[#f3f7f3]">
-                            <InputError class="mt-1" :message="form.errors.payee" />
-                        </div>
-                        <div>
-                            <label for="project-name" class="block text-sm font-medium text-[#16201d]">Project</label>
-                            <input
-                                id="project-name"
-                                v-model="projectInput"
-                                list="voucher-project-options"
-                                type="text"
-                                maxlength="255"
-                                required
-                                :disabled="isCancelled"
-                                aria-describedby="project-name-help project-name-error"
-                                :aria-invalid="Boolean(form.errors.project_id)"
-                                autocomplete="off"
-                                class="mt-2 min-h-11 w-full rounded-xl border-[#d7e2da] bg-[#f8faf8] px-4 py-2 text-sm focus:border-[#16483d] focus:ring-[#16483d] disabled:bg-[#f3f7f3]"
-                            >
+
+                        <section class="voucher-project-field" aria-labelledby="project-heading">
+                            <label id="project-heading" for="project-name">Cost Center/Project (Scope of Work)</label>
+                            <div class="voucher-project-line">
+                                <input
+                                    id="project-name"
+                                    v-model="projectInput"
+                                    list="voucher-project-options"
+                                    type="text"
+                                    maxlength="255"
+                                    required
+                                    :disabled="isCancelled"
+                                    aria-describedby="project-name-error"
+                                    :aria-invalid="Boolean(form.errors.project_id)"
+                                    autocomplete="off"
+                                >
+                                <span class="voucher-separator" aria-hidden="true">-</span>
+                                <input
+                                    id="scope-of-work"
+                                    v-model="form.scope_of_work"
+                                    type="text"
+                                    maxlength="2000"
+                                    :disabled="isCancelled"
+                                    aria-label="Scope of work"
+                                >
+                                <template v-if="form.expense_category.trim()">
+                                    <span class="voucher-separator" aria-hidden="true">-</span>
+                                    <input
+                                        id="expense-category"
+                                        v-model="form.expense_category"
+                                        type="text"
+                                        maxlength="2000"
+                                        :disabled="isCancelled"
+                                        aria-label="Expense category"
+                                    >
+                                </template>
+                            </div>
                             <datalist id="voucher-project-options">
                                 <option v-for="project in projects" :key="project.id" :value="project.name" />
                             </datalist>
-                            <p id="project-name-help" class="mt-1 text-xs text-[#63716c]">Choose a shared name or add a new one to the directory.</p>
-                            <InputError id="project-name-error" class="mt-1" :message="form.errors.project_id" />
-                            <button
-                                v-if="canAddProject && !isCancelled"
-                                type="button"
-                                class="mt-2 inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-[#16483d] hover:bg-[#edf4ee] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b44e] disabled:opacity-50"
-                                :disabled="projectForm.processing"
-                                @click="addProject"
-                            >
-                                <span aria-hidden="true">+</span>
-                                Add “{{ projectInput.trim() }}” to projects
+                            <InputError id="project-name-error" :message="form.errors.project_id" />
+                            <div class="voucher-project-helper screen-only">
+                                <p>Project, scope, and category remain separate in the voucher record.</p>
+                                <button
+                                    v-if="canAddProject && !isCancelled"
+                                    type="button"
+                                    :disabled="projectForm.processing"
+                                    @click="addProject"
+                                >
+                                    Add “{{ projectInput.trim() }}” to projects
+                                </button>
+                                <InputError :message="projectForm.errors.name" />
+                            </div>
+                            <label v-if="!form.expense_category.trim()" class="voucher-category-toggle screen-only" for="expense-category">
+                                <span>Add category</span>
+                                <input id="expense-category" v-model="form.expense_category" type="text" maxlength="2000" :disabled="isCancelled" aria-label="Expense category">
+                            </label>
+                            <InputError v-if="form.expense_category.trim()" :message="form.errors.expense_category" />
+                            <InputError :message="form.errors.scope_of_work" />
+                        </section>
+
+                        <section class="voucher-particulars" aria-labelledby="particulars-heading">
+                            <table class="voucher-particulars-table">
+                                <caption id="particulars-heading" class="sr-only">Voucher particulars and amounts</caption>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">PARTICULARS</th>
+                                        <th scope="col">Amount</th>
+                                        <th class="voucher-edit-cell screen-only" scope="col"><span class="sr-only">Row actions</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="(item, index) in form.items" :key="index">
+                                        <td class="voucher-description-cell">
+                                            <label class="sr-only" :for="'item-description-' + index">Particular {{ index + 1 }}</label>
+                                            <textarea
+                                                :id="'item-description-' + index"
+                                                v-model="item.description"
+                                                rows="1"
+                                                maxlength="2000"
+                                                required
+                                                :disabled="isCancelled"
+                                                :aria-invalid="Boolean(itemError(index, 'description'))"
+                                            />
+                                            <div class="voucher-item-controls screen-only">
+                                                <label :for="'item-type-' + index">Line type</label>
+                                                <select :id="'item-type-' + index" v-model="item.line_type" :disabled="isCancelled">
+                                                    <option value="expense">Expense</option>
+                                                    <option value="deduction">Deduction</option>
+                                                </select>
+                                                <InputError :message="itemError(index, 'description')" />
+                                                <InputError :message="itemError(index, 'line_type')" />
+                                            </div>
+                                        </td>
+                                        <td class="voucher-amount-cell">
+                                            <label class="sr-only" :for="'item-amount-' + index">Amount for particular {{ index + 1 }}</label>
+                                            <input
+                                                :id="'item-amount-' + index"
+                                                v-model="item.amount"
+                                                type="text"
+                                                inputmode="decimal"
+                                                pattern="[0-9]+(\.[0-9]{1,2})?"
+                                                required
+                                                :disabled="isCancelled"
+                                                :aria-invalid="Boolean(itemError(index, 'amount'))"
+                                            >
+                                            <InputError :message="itemError(index, 'amount')" />
+                                        </td>
+                                        <td class="voucher-edit-cell screen-only">
+                                            <button
+                                                v-if="!isCancelled"
+                                                type="button"
+                                                :disabled="form.items.length === 1"
+                                                :aria-label="'Remove particular ' + (index + 1)"
+                                                @click="removeItem(index)"
+                                            >
+                                                Remove
+                                            </button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <th scope="row">TOTAL ₱</th>
+                                        <td class="voucher-amount-cell"><span>{{ totalPreview }}</span></td>
+                                        <td class="voucher-edit-cell screen-only"></td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+
+                            <div class="voucher-particulars-actions screen-only">
+                                <button v-if="!isCancelled" type="button" @click="addItem">+ Add particular</button>
+                                <p>Amounts are entered as positive values. Deductions reduce the total.</p>
+                                <InputError :message="form.errors.items" />
+                            </div>
+                            <p class="voucher-total-note screen-only">Preview only. The saved total is recalculated by the server.</p>
+                        </section>
+
+                        <div class="voucher-receipt">
+                            RECEIVED FROM <strong>{{ printSettings.company_name }}</strong> the amount of PESOS Php
+                            <span class="voucher-amount-line" aria-hidden="true"></span>
+                            <span class="voucher-payment-choice screen-only" role="group" aria-label="Payment type">
+                                <label><input v-model="form.payment_type" name="payment_type" type="radio" value="full" :disabled="isCancelled"> Full</label>
+                                <label><input v-model="form.payment_type" name="payment_type" type="radio" value="partial" :disabled="isCancelled"> Partial</label>
+                            </span>
+                            <InputError class="screen-only" :message="form.errors.payment_type" />
+                            <span class="voucher-payment-static print-only">{{ form.payment_type }} payment</span>
+                            of amount described above.
+                        </div>
+
+                        <section class="voucher-signatures" aria-label="Paper signature roles">
+                            <div class="voucher-signature">
+                                <label for="prepared-by">Prepared by</label>
+                                <input id="prepared-by" v-model="form.prepared_by" type="text" maxlength="255" required :disabled="isCancelled">
+                                <InputError :message="form.errors.prepared_by" />
+                                <span>PREPARED BY:</span>
+                            </div>
+                            <div class="voucher-signature"><div class="voucher-signature-line"></div><span>RECOMMENDED BY:</span></div>
+                            <div class="voucher-signature"><div class="voucher-signature-line"></div><span>NOTED BY:</span></div>
+                            <div class="voucher-signature"><div class="voucher-signature-line"></div><span>CHECKED BY:</span></div>
+                            <div class="voucher-signature"><div class="voucher-signature-line"></div><span>APPROVED BY:</span></div>
+                            <div class="voucher-signature"><div class="voucher-signature-line"></div><span>RECEIVED BY:</span></div>
+                        </section>
+
+                        <footer class="voucher-paper-footer">
+                            <div><span>Form No.:</span> <strong>{{ printSettings.form_number }}</strong></div>
+                            <div><span>Effective Date:</span> <strong>{{ effectiveDateLabel }}</strong></div>
+                            <div><span>Revision No.:</span> <strong>{{ printSettings.template_revision }}</strong></div>
+                            <p>{{ printSettings.procedural_notices }}</p>
+                        </footer>
+                    </article>
+
+                    <section v-if="voucher" class="voucher-record-note screen-only" aria-label="Record metadata">
+                        <span>Created by {{ voucher.created_by }}</span>
+                        <span>Record version {{ voucher.record_version }}</span>
+                    </section>
+
+                    <section v-if="needsEditReason && !isCancelled" class="voucher-edit-reason screen-only" aria-labelledby="edit-reason-heading">
+                        <h2 id="edit-reason-heading">Reason for this post-print edit</h2>
+                        <p>A new revision will be created for fresh paper signatures.</p>
+                        <label for="edit-reason">Reason</label>
+                        <textarea id="edit-reason" v-model="form.reason" rows="3" maxlength="2000" required />
+                        <InputError :message="form.errors.reason" />
+                    </section>
+
+                    <div v-if="!isCancelled" class="voucher-form-actions screen-only">
+                        <div class="flex flex-wrap items-center gap-3">
+                            <button type="submit" :disabled="form.processing">
+                                {{ form.processing ? 'Saving…' : isEditing ? 'Save changes' : 'Save voucher' }}
                             </button>
-                            <InputError class="mt-1" :message="projectForm.errors.name" />
+                            <Link :href="route('vouchers.index')">Cancel editing</Link>
+                            <InputError :message="form.errors.record_version" />
                         </div>
-                        <div>
-                            <label for="prepared-by" class="block text-sm font-medium text-[#16201d]">Prepared by</label>
-                            <input id="prepared-by" v-model="form.prepared_by" type="text" maxlength="255" required :disabled="isCancelled" class="mt-2 min-h-11 w-full rounded-xl border-[#d7e2da] bg-[#f8faf8] px-4 py-2 text-sm focus:border-[#16483d] focus:ring-[#16483d] disabled:bg-[#f3f7f3]">
-                            <InputError class="mt-1" :message="form.errors.prepared_by" />
-                        </div>
-                        <div>
-                            <label for="scope-of-work" class="block text-sm font-medium text-[#16201d]">Scope of work</label>
-                            <textarea id="scope-of-work" v-model="form.scope_of_work" rows="3" maxlength="2000" :disabled="isCancelled" class="mt-2 w-full rounded-xl border-[#d7e2da] bg-[#f8faf8] px-4 py-3 text-sm focus:border-[#16483d] focus:ring-[#16483d] disabled:bg-[#f3f7f3]" />
-                            <InputError class="mt-1" :message="form.errors.scope_of_work" />
-                        </div>
-                        <div>
-                            <label for="expense-category" class="block text-sm font-medium text-[#16201d]">Expense category</label>
-                            <textarea id="expense-category" v-model="form.expense_category" rows="3" maxlength="2000" :disabled="isCancelled" class="mt-2 w-full rounded-xl border-[#d7e2da] bg-[#f8faf8] px-4 py-3 text-sm focus:border-[#16483d] focus:ring-[#16483d] disabled:bg-[#f3f7f3]" />
-                            <InputError class="mt-1" :message="form.errors.expense_category" />
-                        </div>
-                        <fieldset class="sm:col-span-2">
-                            <legend class="text-sm font-medium text-[#16201d]">Payment</legend>
-                            <div class="mt-2 flex flex-wrap gap-3">
-                                <label class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#d7e2da] px-4 text-sm text-[#16201d]">
-                                    <input v-model="form.payment_type" type="radio" value="full" :disabled="isCancelled" class="border-[#9aaba0] text-[#16483d] focus:ring-[#16483d]">
-                                    Full
-                                </label>
-                                <label class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#d7e2da] px-4 text-sm text-[#16201d]">
-                                    <input v-model="form.payment_type" type="radio" value="partial" :disabled="isCancelled" class="border-[#9aaba0] text-[#16483d] focus:ring-[#16483d]">
-                                    Partial
-                                </label>
-                            </div>
-                            <InputError class="mt-1" :message="form.errors.payment_type" />
-                        </fieldset>
+                        <Link v-if="voucher" :href="route('vouchers.history', voucher.id)">View activity history</Link>
                     </div>
-                </section>
+                </form>
+            </div>
 
-                <section class="panel overflow-hidden" aria-labelledby="particulars-heading">
-                    <div class="flex flex-col justify-between gap-3 border-b border-[#e1e9e3] px-5 py-5 sm:flex-row sm:items-center sm:px-7">
-                        <div>
-                            <h2 id="particulars-heading" class="text-lg font-semibold text-[#16201d]">Particulars</h2>
-                            <p class="mt-1 text-sm text-[#63716c]">Enter positive amounts. Deductions are subtracted by the server.</p>
-                        </div>
-                        <button v-if="!isCancelled" type="button" class="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#16483d] px-4 text-sm font-semibold text-[#16483d] hover:bg-[#edf4ee] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b44e]" @click="addItem">
-                            Add particular
-                        </button>
-                    </div>
-                    <div class="divide-y divide-[#eaf0eb]">
-                        <div v-for="(item, index) in form.items" :key="index" class="grid gap-4 px-5 py-5 sm:grid-cols-[minmax(0,1fr)_10rem_10rem_auto] sm:items-end sm:px-7">
-                            <div>
-                                <label :for="`item-description-${index}`" class="block text-sm font-medium text-[#16201d]">Description</label>
-                                <input :id="`item-description-${index}`" v-model="item.description" type="text" maxlength="2000" required :disabled="isCancelled" class="mt-2 min-h-11 w-full rounded-xl border-[#d7e2da] bg-[#f8faf8] px-4 py-2 text-sm focus:border-[#16483d] focus:ring-[#16483d] disabled:bg-[#f3f7f3]">
-                                <InputError class="mt-1" :message="itemError(index, 'description')" />
-                            </div>
-                            <div>
-                                <label :for="`item-amount-${index}`" class="block text-sm font-medium text-[#16201d]">Amount</label>
-                                <input :id="`item-amount-${index}`" v-model="item.amount" type="text" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" required :disabled="isCancelled" class="mt-2 min-h-11 w-full rounded-xl border-[#d7e2da] bg-[#f8faf8] px-4 py-2 text-right text-sm tabular-nums focus:border-[#16483d] focus:ring-[#16483d] disabled:bg-[#f3f7f3]">
-                                <InputError class="mt-1" :message="itemError(index, 'amount')" />
-                            </div>
-                            <div>
-                                <label :for="`item-type-${index}`" class="block text-sm font-medium text-[#16201d]">Line type</label>
-                                <select :id="`item-type-${index}`" v-model="item.line_type" :disabled="isCancelled" class="mt-2 min-h-11 w-full rounded-xl border-[#d7e2da] bg-[#f8faf8] px-3 py-2 text-sm focus:border-[#16483d] focus:ring-[#16483d] disabled:bg-[#f3f7f3]">
-                                    <option value="expense">Expense</option>
-                                    <option value="deduction">Deduction</option>
-                                </select>
-                                <InputError class="mt-1" :message="itemError(index, 'line_type')" />
-                            </div>
-                            <button
-                                v-if="!isCancelled"
-                                type="button"
-                                class="inline-flex min-h-11 items-center justify-center rounded-lg px-3 text-sm font-semibold text-[#8c4135] hover:bg-[#f7ecea] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8c4135] disabled:opacity-50"
-                                :disabled="form.items.length === 1"
-                                :aria-label="`Remove particular ${index + 1}`"
-                                @click="removeItem(index)"
-                            >
-                                Remove
-                            </button>
-                        </div>
-                    </div>
-                    <div class="flex flex-col gap-2 border-t border-[#e1e9e3] bg-[#f8faf8] px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-7">
-                        <p class="text-xs text-[#63716c]">Preview only. The saved total is recalculated by the server.</p>
-                        <p class="text-lg font-semibold tabular-nums text-[#16201d]">Preview total: {{ totalPreview }}</p>
-                    </div>
-                    <InputError class="px-5 pb-4 sm:px-7" :message="form.errors.items" />
-                </section>
-
-                <section v-if="needsEditReason && !isCancelled" class="panel p-5 sm:p-7" aria-labelledby="edit-reason-heading">
-                    <h2 id="edit-reason-heading" class="text-lg font-semibold text-[#16201d]">Reason for this post-print edit</h2>
-                    <p class="mt-1 text-sm text-[#63716c]">A new revision will be created for fresh signatures.</p>
-                    <label for="edit-reason" class="mt-5 block text-sm font-medium text-[#16201d]">Reason</label>
-                    <textarea id="edit-reason" v-model="form.reason" rows="3" maxlength="2000" required class="mt-2 w-full rounded-xl border-[#d7e2da] bg-[#f8faf8] px-4 py-3 text-sm focus:border-[#16483d] focus:ring-[#16483d]" />
-                    <InputError class="mt-1" :message="form.errors.reason" />
-                </section>
-
-                <div v-if="!isCancelled" class="flex flex-col-reverse justify-between gap-4 sm:flex-row sm:items-center">
-                    <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
-                        <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#16483d] px-6 py-3 text-sm font-semibold text-white hover:bg-[#0f382f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b44e] disabled:cursor-not-allowed disabled:opacity-50" :disabled="form.processing">
-                            {{ form.processing ? 'Saving…' : isEditing ? 'Save changes' : 'Save voucher' }}
-                        </button>
-                        <Link :href="route('vouchers.index')" class="inline-flex min-h-11 items-center justify-center rounded-xl px-5 py-3 text-sm font-semibold text-[#63716c] hover:bg-[#f3f7f3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b44e]">
-                            Cancel editing
-                        </Link>
-                        <InputError :message="form.errors.record_version" />
-                    </div>
-                    <Link v-if="voucher" :href="route('vouchers.history', voucher.id)" class="inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold text-[#16483d] hover:bg-[#edf4ee] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b44e]">
-                        View activity history
-                    </Link>
-                </div>
-            </form>
-
-            <section v-if="canCancel" class="mt-8 rounded-2xl border border-[#ead4d0] bg-white p-5 sm:p-7" aria-labelledby="cancel-voucher-heading">
-                <div class="max-w-2xl">
-                    <h2 id="cancel-voucher-heading" class="text-lg font-semibold text-[#78382f]">Cancel this voucher</h2>
-                    <p class="mt-1 text-sm leading-6 text-[#63716c]">The voucher and its number will remain in the history. Cancellation cannot be undone.</p>
+            <section v-if="canCancel" class="voucher-cancellation screen-only" aria-labelledby="cancel-voucher-heading">
+                <div>
+                    <h2 id="cancel-voucher-heading">Cancel this voucher</h2>
+                    <p>The voucher and its number remain in history. Cancellation cannot be undone.</p>
                     <form class="mt-5" @submit.prevent="cancelVoucher">
-                        <label for="cancellation-reason" class="block text-sm font-medium text-[#16201d]">Reason for cancellation</label>
-                        <textarea id="cancellation-reason" v-model="cancelForm.reason" rows="3" maxlength="2000" required class="mt-2 w-full rounded-xl border-[#d7e2da] bg-[#f8faf8] px-4 py-3 text-sm focus:border-[#8c4135] focus:ring-[#8c4135]" />
-                        <InputError class="mt-1" :message="cancelForm.errors.reason" />
-                        <button type="submit" class="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl bg-[#8c4135] px-5 py-3 text-sm font-semibold text-white hover:bg-[#74372d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8c4135] disabled:opacity-50" :disabled="cancelForm.processing">
+                        <label for="cancellation-reason">Reason for cancellation</label>
+                        <textarea id="cancellation-reason" v-model="cancelForm.reason" rows="3" maxlength="2000" required />
+                        <InputError :message="cancelForm.errors.reason" />
+                        <button type="submit" :disabled="cancelForm.processing">
                             {{ cancelForm.processing ? 'Cancelling…' : 'Cancel voucher' }}
                         </button>
                     </form>
                 </div>
             </section>
 
-            <div v-if="isCancelled" class="mt-8 rounded-xl border border-[#ead4d0] bg-[#fdf5f3] px-5 py-4 text-sm font-medium text-[#78382f]" role="status">
+            <div v-if="isCancelled" class="voucher-cancelled-note screen-only" role="status">
                 This voucher is cancelled and can no longer be edited.
-                <Link v-if="voucher" :href="route('vouchers.history', voucher.id)" class="ml-1 underline underline-offset-2">View history</Link>
+                <Link v-if="voucher" :href="route('vouchers.history', voucher.id)">View history</Link>
             </div>
         </div>
     </AuthenticatedLayout>

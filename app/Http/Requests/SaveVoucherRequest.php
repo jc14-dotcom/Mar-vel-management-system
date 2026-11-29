@@ -22,11 +22,9 @@ class SaveVoucherRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'record_version' => [
-                $this->route('voucher') instanceof Voucher ? 'required' : 'prohibited',
-                'integer',
-                'min:1',
-            ],
+            'record_version' => $this->route('voucher') instanceof Voucher
+                ? ['required', 'integer', 'min:1']
+                : ['prohibited'],
             'reason' => [
                 $this->route('voucher') instanceof Voucher
                     && in_array($this->route('voucher')->status, ['printed', 'reprint_required'], true)

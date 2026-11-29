@@ -29,6 +29,8 @@ interface Revision {
     reason: string | null;
     printed_at: string | null;
     superseded_at: string | null;
+    pdf_url: string | null;
+    download_url: string | null;
     actor: { name: string };
 }
 
@@ -144,6 +146,25 @@ onReconnect(refreshHistory);
                         <p v-if="revision.reason" class="mt-4 rounded-lg bg-[#f8faf8] px-4 py-3 text-sm text-[#16201d]">
                             <span class="font-semibold">Reason:</span> {{ revision.reason }}
                         </p>
+
+                        <div v-if="revision.pdf_url || revision.download_url" class="mt-4 flex flex-wrap gap-3">
+                            <a
+                                v-if="revision.pdf_url"
+                                :href="revision.pdf_url"
+                                target="_blank"
+                                rel="noopener"
+                                class="inline-flex min-h-10 items-center rounded-lg border border-[#16483d] px-4 text-sm font-semibold text-[#16483d] hover:bg-[#edf4ee] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b44e]"
+                            >
+                                Open printed PDF
+                            </a>
+                            <a
+                                v-if="revision.download_url"
+                                :href="revision.download_url"
+                                class="inline-flex min-h-10 items-center rounded-lg px-4 text-sm font-semibold text-[#63716c] hover:bg-[#f3f7f3] hover:text-[#16483d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b44e]"
+                            >
+                                Download PDF
+                            </a>
+                        </div>
 
                         <dl class="mt-5 grid gap-3 text-sm sm:grid-cols-2">
                             <div>

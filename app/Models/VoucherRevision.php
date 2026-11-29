@@ -16,6 +16,7 @@ class VoucherRevision extends Model
         'voucher_id',
         'revision_number',
         'snapshot',
+        'generated_pdf_path',
         'reason',
         'actor_id',
         'printed_at',

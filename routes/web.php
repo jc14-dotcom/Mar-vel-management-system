@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\VoucherController;
+use App\Http\Controllers\VoucherPrintController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -47,6 +48,10 @@ Route::middleware(['auth', 'password.changed', 'permission:vouchers.view'])
     ->get('/vouchers', [VoucherController::class, 'index'])
     ->name('vouchers.index');
 
+Route::middleware(['auth', 'password.changed', 'permission:vouchers.print'])
+    ->post('/vouchers/print', [VoucherPrintController::class, 'store'])
+    ->name('vouchers.print.store');
+
 Route::middleware(['auth', 'password.changed', 'permission:vouchers.create'])
     ->get('/vouchers/create', [VoucherController::class, 'create'])
     ->name('vouchers.create');
@@ -66,6 +71,16 @@ Route::middleware(['auth', 'password.changed', 'permission:vouchers.edit'])
 Route::middleware(['auth', 'password.changed', 'permission:vouchers.view'])
     ->get('/vouchers/{voucher}/history', [VoucherController::class, 'history'])
     ->name('vouchers.history');
+
+Route::middleware(['auth', 'password.changed', 'permission:vouchers.view'])
+    ->get('/vouchers/{voucher}/revisions/{revision}/pdf', [VoucherPrintController::class, 'show'])
+    ->scopeBindings()
+    ->name('vouchers.revisions.pdf');
+
+Route::middleware(['auth', 'password.changed', 'permission:vouchers.view'])
+    ->get('/vouchers/{voucher}/revisions/{revision}/pdf/download', [VoucherPrintController::class, 'download'])
+    ->scopeBindings()
+    ->name('vouchers.revisions.download');
 
 Route::middleware(['auth', 'password.changed', 'permission:vouchers.cancel'])
     ->post('/vouchers/{voucher}/cancel', [VoucherController::class, 'cancel'])

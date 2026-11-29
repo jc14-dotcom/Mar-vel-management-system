@@ -129,6 +129,21 @@ class VoucherPagesTest extends TestCase
                 ->where('projects.0.id', $project->id));
     }
 
+    public function test_voucher_form_receives_the_current_print_layout_settings(): void
+    {
+        $employee = $this->employee();
+
+        $this->actingAs($employee)
+            ->get('/vouchers/create')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->component('Vouchers/Form')
+                ->where('printSettings.company_name', 'Mar-Vel Construction & Supply')
+                ->where('printSettings.form_number', 'MCS-OP-ACC-01F3')
+                ->where('printSettings.template_revision', '0')
+                ->where('auth.can.printVouchers', false));
+    }
+
     public function test_voucher_editor_receives_version_items_and_active_projects(): void
     {
         $employee = $this->employee();

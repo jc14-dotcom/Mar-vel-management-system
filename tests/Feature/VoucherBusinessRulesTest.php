@@ -246,6 +246,20 @@ class VoucherBusinessRulesTest extends TestCase
         $this->assertDatabaseCount('voucher_number_sequences', 0);
     }
 
+    public function test_voucher_creation_accepts_null_record_version_from_new_voucher_form(): void
+    {
+        $employee = $this->employee();
+        $project = $this->project();
+
+        $this->actingAs($employee)
+            ->post('/vouchers', $this->voucherPayload($project, ['record_version' => null]))
+            ->assertRedirect('/vouchers')
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseCount('vouchers', 1);
+        $this->assertDatabaseCount('voucher_number_sequences', 1);
+    }
+
     #[DataProvider('invalidVoucherAmounts')]
     public function test_voucher_items_reject_non_positive_or_non_decimal_amounts(string $amount): void
     {

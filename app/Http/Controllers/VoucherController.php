@@ -7,6 +7,7 @@ use App\Actions\Vouchers\CreateVoucherAction;
 use App\Actions\Vouchers\UpdateVoucherAction;
 use App\Http\Requests\CancelVoucherRequest;
 use App\Http\Requests\SaveVoucherRequest;
+use App\Models\AppSetting;
 use App\Models\AuditEvent;
 use App\Models\Project;
 use App\Models\Voucher;
@@ -71,12 +72,22 @@ class VoucherController extends Controller
             'projects' => $this->projectOptions(),
             'preparedBy' => $request->user()->name,
             'today' => now()->toDateString(),
+            'printSettings' => $this->printSettings(),
+            'currentPdfUrl' => null,
         ]);
     }
 
-    public function edit(Voucher $voucher): Response
+    public function edit(Request $request, Voucher $voucher): Response
     {
         $voucher->load(['items', 'creator']);
+        $currentRevision = $request->user()->hasPermission('vouchers.view')
+            ? $voucher->revisions()
+                ->whereNotNull('printed_at')
+                ->whereNull('superseded_at')
+                ->whereNotNull('generated_pdf_path')
+                ->orderByDesc('revision_number')
+                ->first()
+            : null;
 
         return Inertia::render('Vouchers/Form', [
             'voucher' => [
@@ -103,6 +114,10 @@ class VoucherController extends Controller
             'projects' => $this->projectOptions($voucher),
             'preparedBy' => $voucher->prepared_by,
             'today' => now()->toDateString(),
+            'printSettings' => $this->printSettings(),
+            'currentPdfUrl' => $currentRevision === null
+                ? null
+                : route('vouchers.revisions.pdf', [$voucher, $currentRevision]),
         ]);
     }
 
@@ -119,6 +134,12 @@ class VoucherController extends Controller
                 'reason' => $revision->reason,
                 'printed_at' => $revision->printed_at?->toIso8601String(),
                 'superseded_at' => $revision->superseded_at?->toIso8601String(),
+                'pdf_url' => $revision->generated_pdf_path === null
+                    ? null
+                    : route('vouchers.revisions.pdf', [$voucher, $revision]),
+                'download_url' => $revision->generated_pdf_path === null
+                    ? null
+                    : route('vouchers.revisions.download', [$voucher, $revision]),
                 'actor' => ['name' => $revision->actor->name],
             ]);
 
@@ -197,5 +218,16 @@ class VoucherController extends Controller
         }
 
         return $projects->values()->all();
+    }
+
+    /**
+     * @return array{company_name: string, form_number: string, effective_date: string, template_revision: string, procedural_notices: string}
+     */
+    private function printSettings(): array
+    {
+        return array_replace(
+            AppSetting::printTemplateDefaults(),
+            AppSetting::query()->where('key', AppSetting::PRINT_TEMPLATE_KEY)->first()?->value ?? [],
+        );
     }
 }

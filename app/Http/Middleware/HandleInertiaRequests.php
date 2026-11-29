@@ -44,6 +44,7 @@ class HandleInertiaRequests extends Middleware
                     'viewVouchers' => $user->hasPermission('vouchers.view'),
                     'createVouchers' => $user->hasPermission('vouchers.create'),
                     'editVouchers' => $user->hasPermission('vouchers.edit'),
+                    'printVouchers' => $user->hasPermission('vouchers.print'),
                     'cancelVouchers' => $user->hasPermission('vouchers.cancel'),
                 ] : [],
             ],

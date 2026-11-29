@@ -8,7 +8,7 @@ export type RealtimeConnectionStatus = 'connecting' | 'connected' | 'reconnectin
 export interface VoucherChangedPayload {
     voucher_id: number;
     record_version: number;
-    change_type: 'created' | 'updated' | 'cancelled';
+    change_type: 'created' | 'updated' | 'printed' | 'cancelled';
 }
 
 export interface ProjectChangedPayload {
