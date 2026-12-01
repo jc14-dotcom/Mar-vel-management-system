@@ -10,6 +10,7 @@ use App\Http\Requests\SaveVoucherRequest;
 use App\Models\AppSetting;
 use App\Models\AuditEvent;
 use App\Models\Project;
+use App\Models\User;
 use App\Models\Voucher;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -70,6 +71,7 @@ class VoucherController extends Controller
         return Inertia::render('Vouchers/Form', [
             'voucher' => null,
             'projects' => $this->projectOptions(),
+            'employees' => $this->employeeOptions(),
             'preparedBy' => $request->user()->name,
             'today' => now()->toDateString(),
             'printSettings' => $this->printSettings(),
@@ -79,7 +81,7 @@ class VoucherController extends Controller
 
     public function edit(Request $request, Voucher $voucher): Response
     {
-        $voucher->load(['items', 'creator']);
+        $voucher->load(['items', 'remarks', 'creator']);
         $currentRevision = $request->user()->hasPermission('vouchers.view')
             ? $voucher->revisions()
                 ->whereNotNull('printed_at')
@@ -102,6 +104,11 @@ class VoucherController extends Controller
                 'payment_type' => $voucher->payment_type,
                 'created_by' => $voucher->creator->name,
                 'prepared_by' => $voucher->prepared_by,
+                'recommended_by' => $voucher->recommended_by,
+                'noted_by' => $voucher->noted_by,
+                'checked_by' => $voucher->checked_by,
+                'approved_by' => $voucher->approved_by,
+                'received_by' => $voucher->received_by,
                 'total_amount' => $voucher->total_amount,
                 'status' => $voucher->status,
                 'record_version' => $voucher->record_version,
@@ -110,8 +117,14 @@ class VoucherController extends Controller
                     'amount' => $item->amount,
                     'line_type' => $item->line_type,
                 ])->all(),
+                'remarks' => $voucher->remarks->map(fn ($remark): array => [
+                    'id' => $remark->id,
+                    'text' => $remark->text,
+                    'color' => $remark->color,
+                ])->all(),
             ],
             'projects' => $this->projectOptions($voucher),
+            'employees' => $this->employeeOptions(),
             'preparedBy' => $voucher->prepared_by,
             'today' => now()->toDateString(),
             'printSettings' => $this->printSettings(),
@@ -218,6 +231,20 @@ class VoucherController extends Controller
         }
 
         return $projects->values()->all();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function employeeOptions(): array
+    {
+        return User::query()
+            ->where('is_active', true)
+            ->whereHas('roles', fn ($query) => $query->where('name', 'employee'))
+            ->orderBy('name')
+            ->orderBy('id')
+            ->pluck('name')
+            ->all();
     }
 
     /**

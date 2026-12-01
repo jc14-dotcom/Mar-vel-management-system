@@ -1,4 +1,7 @@
 @php($documentClass = $size === 'full' ? 'voucher-full' : 'voucher-half')
+@php($particularItemCount = max(count($document['items']) + count($document['remarks'] ?? []), 1))
+{{-- Cell height excludes the 3pt top and bottom padding. --}}
+@php($particularRowHeight = $size === 'half' ? max((128 / $particularItemCount) - 6, 0) : null)
 <article class="{{ $documentClass }}">
     @if ($size === 'full')
         <p class="full-sheet-label">CONTINUED AS NEEDED</p>
@@ -12,39 +15,72 @@
     <table class="details">
         <tbody>
             <tr>
-                <td>
-                    Paid to
-                    <span class="detail-line">{{ $document['payee'] }}</span>
+                <td class="payee-cell">
+                    <table class="detail-field detail-field--payee">
+                        <tbody>
+                            <tr>
+                                <td class="field-label">Paid to</td>
+                                <td><span class="detail-line">{{ $document['payee'] }}</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </td>
                 <td class="date-cell">
-                    Date
-                    <span class="detail-line">{{ $document['voucher_date_label'] }}</span>
+                    <table class="detail-field detail-field--date">
+                        <tbody>
+                            <tr>
+                                <td class="field-label">Date</td>
+                                <td><span class="detail-line">{{ $document['voucher_date_label'] }}</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </td>
             </tr>
             <tr>
                 <td class="scope-cell" colspan="2">
-                    Cost Center/Project (Scope of Work)
-                    <span class="detail-line">{{ $document['project_scope_label'] }}</span>
+                    <table class="detail-field detail-field--scope">
+                        <tbody>
+                            <tr>
+                                <td class="field-label">Cost Center/Project (Scope of Work)</td>
+                                <td><span class="detail-line">{{ $document['project_scope_label'] }}</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </td>
             </tr>
         </tbody>
     </table>
 
     <table class="particulars">
+        <colgroup><col style="width: 80%"><col style="width: 20%"></colgroup>
         <thead>
-            <tr class="repeat-number"><th colspan="2">Voucher No. {{ $document['voucher_number'] }}</th></tr>
-            <tr class="column-head"><th>PARTICULARS</th><th>Amount</th></tr>
+            <tr class="column-head"><th width="80%">PARTICULARS</th><th width="20%">Amount</th></tr>
         </thead>
         <tbody>
-            @foreach ($document['items'] as $item)
+            @forelse ($document['items'] as $item)
                 <tr>
-                    <td>
+                    <td width="80%" @if ($particularRowHeight !== null) style="height: {{ $particularRowHeight }}pt" @endif>
                         @if ($item['line_type'] === 'deduction')
                             <strong>Less: </strong>
                         @endif
                         {!! nl2br(e($item['description'])) !!}
                     </td>
-                    <td>{{ $item['amount_label'] }}</td>
+                    <td width="20%" @if ($particularRowHeight !== null) style="height: {{ $particularRowHeight }}pt" @endif>
+                        {{ $item['amount_label'] }}
+                    </td>
+                </tr>
+            @empty
+                <tr>
+                    <td width="80%" @if ($particularRowHeight !== null) style="height: {{ $particularRowHeight }}pt" @endif></td>
+                    <td width="20%" @if ($particularRowHeight !== null) style="height: {{ $particularRowHeight }}pt" @endif></td>
+                </tr>
+            @endforelse
+            @foreach ($document['remarks'] ?? [] as $remark)
+                <tr class="remark-row">
+                    <td width="80%" @if ($particularRowHeight !== null) style="height: {{ $particularRowHeight }}pt" @endif>
+                        <span class="remark-text--{{ $remark['color'] }}">{!! nl2br(e($remark['text'])) !!}</span>
+                    </td>
+                    <td width="20%" @if ($particularRowHeight !== null) style="height: {{ $particularRowHeight }}pt" @endif></td>
                 </tr>
             @endforeach
         </tbody>
@@ -58,20 +94,20 @@
 
         <p class="receipt">
             RECEIVED FROM <strong>{{ $settings['company_name'] }}</strong> the amount of PESOS Php __________
-            in <strong>{{ $document['payment_type_label'] }}</strong> payment of amount described above.
+            in <strong>full/partial</strong> payment of amount described above.
         </p>
 
         <table class="signatures">
             <tbody>
                 <tr>
-                    <td><div class="signature-name">{{ $document['prepared_by'] }}</div><div class="signature-label">PREPARED BY:</div></td>
-                    <td><div class="signature-name"></div><div class="signature-label">RECOMMENDED BY:</div></td>
-                    <td><div class="signature-name"></div><div class="signature-label">NOTED BY:</div></td>
+                    <td><div class="signature-name signature-name--prepared">{{ $document['prepared_by'] }}</div><div class="signature-label">PREPARED BY:</div></td>
+                    <td><div class="signature-name">{{ $document['recommended_by'] ?? '' }}</div><div class="signature-label">RECOMMENDED BY:</div></td>
+                    <td><div class="signature-name">{{ $document['noted_by'] ?? '' }}</div><div class="signature-label">NOTED BY:</div></td>
                 </tr>
                 <tr>
-                    <td><div class="signature-name"></div><div class="signature-label">CHECKED BY:</div></td>
-                    <td><div class="signature-name"></div><div class="signature-label">APPROVED BY:</div></td>
-                    <td><div class="signature-name"></div><div class="signature-label">RECEIVED BY:</div></td>
+                    <td><div class="signature-name">{{ $document['checked_by'] ?? '' }}</div><div class="signature-label">CHECKED BY:</div></td>
+                    <td><div class="signature-name">{{ $document['approved_by'] ?? '' }}</div><div class="signature-label">APPROVED BY:</div></td>
+                    <td><div class="signature-name">{{ $document['received_by'] ?? '' }}</div><div class="signature-label">RECEIVED BY:</div></td>
                 </tr>
             </tbody>
         </table>

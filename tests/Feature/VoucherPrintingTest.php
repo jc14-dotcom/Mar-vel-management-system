@@ -7,6 +7,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Models\VoucherRevision;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -19,13 +20,18 @@ class VoucherPrintingTest extends TestCase
     {
         Storage::fake('local');
         $employee = $this->employeeWithPrintPermission();
-        $voucher = Voucher::factory()->create();
-        $voucher->items()->create([
-            'description' => 'Fuel for equipment',
-            'amount' => '1250.00',
-            'line_type' => 'expense',
-            'sort_order' => 0,
+        $voucher = Voucher::factory()->create([
+            'payee' => 'Office supplies',
+            'scope_of_work' => 'Supplies',
         ]);
+        foreach (range(0, 7) as $sortOrder) {
+            $voucher->items()->create([
+                'description' => 'Office supplies item '.($sortOrder + 1),
+                'amount' => '42.00',
+                'line_type' => 'expense',
+                'sort_order' => $sortOrder,
+            ]);
+        }
 
         $response = $this->actingAs($employee)
             ->post(route('vouchers.print.store'), ['voucher_ids' => [$voucher->id]]);
@@ -37,6 +43,81 @@ class VoucherPrintingTest extends TestCase
         $this->assertNotNull($revision->generated_pdf_path);
         Storage::disk('local')->assertExists($revision->generated_pdf_path);
         $this->assertSame('printed', $voucher->fresh()->status);
+    }
+
+    public function test_vouchers_with_nine_particulars_use_a_full_sheet(): void
+    {
+        Storage::fake('local');
+        $employee = $this->employeeWithPrintPermission();
+        $voucher = Voucher::factory()->create();
+
+        foreach (range(1, 9) as $sortOrder) {
+            $voucher->items()->create([
+                'description' => 'Office supplies',
+                'amount' => '42.00',
+                'line_type' => 'expense',
+                'sort_order' => $sortOrder,
+            ]);
+        }
+
+        $pdf = \Mockery::mock(\Barryvdh\DomPDF\PDF::class);
+        $pdf->shouldReceive('setPaper')->once()->with('letter', 'portrait')->andReturnSelf();
+        $pdf->shouldReceive('output')->once()->andReturn('%PDF-1.4 test');
+        $printedSheets = [];
+
+        Pdf::shouldReceive('loadView')
+            ->once()
+            ->withArgs(function (string $viewName, array $viewData) use (&$printedSheets): bool {
+                $printedSheets = $viewData['sheets'];
+
+                return $viewName === 'vouchers.print';
+            })
+            ->andReturn($pdf);
+
+        $this->actingAs($employee)
+            ->post(route('vouchers.print.store'), ['voucher_ids' => [$voucher->id]])
+            ->assertOk();
+
+        $this->assertSame('full', $printedSheets[0]['type']);
+    }
+
+    public function test_full_sheet_voucher_pdf_uses_one_page(): void
+    {
+        $pdf = Pdf::loadView('vouchers.print', [
+            'sheets' => [[
+                'type' => 'full',
+                'documents' => [[
+                    'voucher_number' => 'DV-2026-0001',
+                    'payee' => 'Office supplies',
+                    'voucher_date_label' => 'November 30, 2026',
+                    'project_scope_label' => 'Office - Supplies',
+                    'items' => array_fill(0, 9, [
+                        'description' => 'Paper and office supplies',
+                        'line_type' => 'expense',
+                        'amount_label' => '42.00',
+                    ]),
+                    'total_label' => '378.00',
+                    'payment_type_label' => 'full',
+                    'prepared_by' => 'Prepared By',
+                    'recommended_by' => null,
+                    'noted_by' => null,
+                    'checked_by' => null,
+                    'approved_by' => null,
+                    'received_by' => null,
+                ]],
+            ]],
+            'settings' => [
+                'company_name' => 'Mar-vel',
+                'form_number' => 'MCS-OP-ACC-01F3',
+                'effective_date' => null,
+                'template_revision' => '1',
+                'procedural_notices' => '',
+            ],
+        ])->setPaper('letter', 'portrait');
+
+        $pdf->output();
+
+        $this->assertSame(1, $pdf->getDomPDF()->getCanvas()->get_page_count());
     }
 
     public function test_printing_two_drafts_persists_one_two_up_pdf_for_both_revisions(): void
@@ -100,6 +181,283 @@ class VoucherPrintingTest extends TestCase
         $this->actingAs($employee)
             ->get(route('vouchers.revisions.pdf', [$voucher, $revision]))
             ->assertForbidden();
+    }
+
+    public function test_generated_pdf_does_not_include_expense_category_in_project_scope(): void
+    {
+        Storage::fake('local');
+        $employee = $this->employeeWithPrintPermission();
+        $voucher = Voucher::factory()->create([
+            'project_name_snapshot' => 'West Wing',
+            'scope_of_work' => 'Replace lighting',
+            'expense_category' => 'Legacy category',
+        ]);
+        $pdf = \Mockery::mock(\Barryvdh\DomPDF\PDF::class);
+        $pdf->shouldReceive('setPaper')->once()->with('letter', 'portrait')->andReturnSelf();
+        $pdf->shouldReceive('output')->once()->andReturn('%PDF-1.4 test');
+        $printedDocuments = [];
+
+        Pdf::shouldReceive('loadView')
+            ->once()
+            ->withArgs(function (string $viewName, array $viewData) use (&$printedDocuments): bool {
+                $printedDocuments = $viewData['sheets'][0]['documents'];
+
+                return $viewName === 'vouchers.print';
+            })
+            ->andReturn($pdf);
+
+        $response = $this->actingAs($employee)
+            ->post(route('vouchers.print.store'), ['voucher_ids' => [$voucher->id]]);
+
+        $response->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+        $this->assertSame(
+            $voucher->project_name_snapshot.' - Replace lighting',
+            $printedDocuments[0]['project_scope_label'],
+        );
+    }
+
+    public function test_printing_a_heading_keeps_its_amount_blank_and_uses_ordered_snapshot_remarks(): void
+    {
+        Storage::fake('local');
+        $employee = $this->employeeWithPrintPermission();
+        $voucher = Voucher::factory()->create();
+        $voucher->items()->create([
+            'description' => 'Electrical work',
+            'amount' => null,
+            'line_type' => 'heading',
+            'sort_order' => 0,
+        ]);
+        $voucher->items()->create([
+            'description' => 'Desk lamp',
+            'amount' => '25.00',
+            'line_type' => 'expense',
+            'sort_order' => 1,
+        ]);
+        $voucher->remarks()->create([
+            'text' => 'Check packaging',
+            'color' => 'black',
+            'sort_order' => 0,
+            'created_by' => $employee->id,
+        ]);
+        $voucher->remarks()->create([
+            'text' => 'Deliver today',
+            'color' => 'red',
+            'sort_order' => 1,
+            'created_by' => $employee->id,
+        ]);
+
+        $pdf = \Mockery::mock(\Barryvdh\DomPDF\PDF::class);
+        $pdf->shouldReceive('setPaper')->once()->with('letter', 'portrait')->andReturnSelf();
+        $pdf->shouldReceive('output')->once()->andReturn('%PDF-1.4 test');
+        $printedDocument = [];
+        Pdf::shouldReceive('loadView')
+            ->once()
+            ->withArgs(function (string $viewName, array $viewData) use (&$printedDocument): bool {
+                $printedDocument = $viewData['sheets'][0]['documents'][0];
+
+                return $viewName === 'vouchers.print';
+            })
+            ->andReturn($pdf);
+
+        $this->actingAs($employee)
+            ->post(route('vouchers.print.store'), ['voucher_ids' => [$voucher->id]])
+            ->assertOk();
+
+        $this->assertSame('', $printedDocument['items'][0]['amount_label']);
+        $this->assertSame('25.00', $printedDocument['items'][1]['amount_label']);
+        $this->assertSame(
+            ['Check packaging', 'Deliver today'],
+            array_column($printedDocument['remarks'], 'text'),
+        );
+        $this->assertSame(['black', 'red'], array_column($printedDocument['remarks'], 'color'));
+    }
+
+    public function test_multiline_remark_that_exceeds_the_half_sheet_row_height_uses_a_full_sheet(): void
+    {
+        Storage::fake('local');
+        $employee = $this->employeeWithPrintPermission();
+        $voucher = Voucher::factory()->create();
+        $voucher->items()->create([
+            'description' => 'Desk lamp',
+            'amount' => '25.00',
+            'line_type' => 'expense',
+            'sort_order' => 0,
+        ]);
+        $voucher->remarks()->create([
+            'text' => implode("\n", array_fill(0, 7, 'Review this note')),
+            'color' => 'red',
+            'sort_order' => 0,
+            'created_by' => $employee->id,
+        ]);
+
+        $pdf = \Mockery::mock(\Barryvdh\DomPDF\PDF::class);
+        $pdf->shouldReceive('setPaper')->once()->with('letter', 'portrait')->andReturnSelf();
+        $pdf->shouldReceive('output')->once()->andReturn('%PDF-1.4 test');
+        $sheetTypes = [];
+        Pdf::shouldReceive('loadView')
+            ->once()
+            ->withArgs(function (string $viewName, array $viewData) use (&$sheetTypes): bool {
+                $sheetTypes = array_column($viewData['sheets'], 'type');
+
+                return $viewName === 'vouchers.print';
+            })
+            ->andReturn($pdf);
+
+        $this->actingAs($employee)
+            ->post(route('vouchers.print.store'), ['voucher_ids' => [$voucher->id]])
+            ->assertOk();
+
+        $this->assertSame(['full'], $sheetTypes);
+    }
+
+    public function test_printed_particulars_show_one_voucher_number_and_match_the_reference_column_widths(): void
+    {
+        $html = view('vouchers.partials.document', [
+            'size' => 'half',
+            'document' => [
+                'voucher_number' => 'DV-2026-0001',
+                'payee' => 'Office supplies',
+                'voucher_date_label' => 'November 30, 2026',
+                'project_scope_label' => 'Office - Supplies',
+                'items' => [[
+                    'description' => 'Paper',
+                    'line_type' => 'expense',
+                    'amount_label' => '25.00',
+                ]],
+                'total_label' => '25.00',
+                'prepared_by' => 'Prepared By',
+                'recommended_by' => null,
+                'noted_by' => null,
+                'checked_by' => null,
+                'approved_by' => null,
+                'received_by' => null,
+            ],
+            'settings' => [
+                'company_name' => 'Mar-vel',
+                'form_number' => 'MCS-OP-ACC-01F3',
+                'effective_date' => null,
+                'template_revision' => '1',
+                'procedural_notices' => '',
+            ],
+        ])->render();
+
+        $this->assertSame(1, substr_count($html, 'Voucher No. DV-2026-0001'));
+        $this->assertStringContainsString(
+            '<colgroup><col style="width: 80%"><col style="width: 20%"></colgroup>',
+            $html,
+        );
+        $this->assertSame(2, preg_match_all('/<td\s+[^>]*style="height: 122pt"/', $html));
+    }
+
+    public function test_eight_particulars_share_the_default_half_sheet_table_height(): void
+    {
+        $html = view('vouchers.partials.document', [
+            'size' => 'half',
+            'document' => [
+                'voucher_number' => 'DV-2026-0001',
+                'payee' => 'Office supplies',
+                'voucher_date_label' => 'November 30, 2026',
+                'project_scope_label' => 'Office - Supplies',
+                'items' => array_fill(0, 8, [
+                    'description' => 'Paper',
+                    'line_type' => 'expense',
+                    'amount_label' => '25.00',
+                ]),
+                'total_label' => '200.00',
+                'prepared_by' => 'Prepared By',
+                'recommended_by' => null,
+                'noted_by' => null,
+                'checked_by' => null,
+                'approved_by' => null,
+                'received_by' => null,
+            ],
+            'settings' => [
+                'company_name' => 'Mar-vel',
+                'form_number' => 'MCS-OP-ACC-01F3',
+                'effective_date' => null,
+                'template_revision' => '1',
+                'procedural_notices' => '',
+            ],
+        ])->render();
+
+        $this->assertSame(16, preg_match_all('/<td\s+[^>]*style="height: 10pt"/', $html));
+    }
+
+    public function test_printed_payment_wording_is_fixed_for_legacy_payment_values(): void
+    {
+        $html = view('vouchers.partials.document', [
+            'size' => 'half',
+            'document' => [
+                'voucher_number' => 'DV-2026-0001',
+                'payee' => 'Office supplies',
+                'voucher_date_label' => 'November 30, 2026',
+                'project_scope_label' => 'Office - Supplies',
+                'items' => [],
+                'total_label' => '0.00',
+                'payment_type_label' => 'partial',
+                'prepared_by' => 'Prepared By',
+                'recommended_by' => null,
+                'noted_by' => null,
+                'checked_by' => null,
+                'approved_by' => null,
+                'received_by' => null,
+            ],
+            'settings' => [
+                'company_name' => 'Mar-vel',
+                'form_number' => 'MCS-OP-ACC-01F3',
+                'effective_date' => null,
+                'template_revision' => '1',
+                'procedural_notices' => '',
+            ],
+        ])->render();
+
+        $this->assertStringContainsString(
+            'in <strong>full/partial</strong> payment of amount described above.',
+            $html,
+        );
+    }
+
+    public function test_printed_signature_cells_include_escaped_optional_names(): void
+    {
+        $signatories = [
+            'recommended_by' => 'Recommended <Manager>',
+            'noted_by' => 'Noted <Manager>',
+            'checked_by' => 'Checked <Manager>',
+            'approved_by' => 'Approved <Manager>',
+            'received_by' => 'Received <Manager>',
+        ];
+        $html = view('vouchers.partials.document', [
+            'size' => 'half',
+            'document' => array_merge([
+                'voucher_number' => 'DV-2026-0001',
+                'payee' => 'Office supplies',
+                'voucher_date_label' => 'November 30, 2026',
+                'project_scope_label' => 'Office - Supplies',
+                'items' => [],
+                'total_label' => '0.00',
+                'payment_type_label' => 'full',
+                'prepared_by' => 'Prepared By',
+            ], $signatories),
+            'settings' => [
+                'company_name' => 'Mar-vel',
+                'form_number' => 'MCS-OP-ACC-01F3',
+                'effective_date' => null,
+                'template_revision' => '1',
+                'procedural_notices' => '',
+            ],
+        ])->render();
+
+        foreach ([
+            '<td><div class="signature-name signature-name--prepared">Prepared By</div><div class="signature-label">PREPARED BY:</div></td>',
+            '<td><div class="signature-name">Recommended &lt;Manager&gt;</div><div class="signature-label">RECOMMENDED BY:</div></td>',
+            '<td><div class="signature-name">Noted &lt;Manager&gt;</div><div class="signature-label">NOTED BY:</div></td>',
+            '<td><div class="signature-name">Checked &lt;Manager&gt;</div><div class="signature-label">CHECKED BY:</div></td>',
+            '<td><div class="signature-name">Approved &lt;Manager&gt;</div><div class="signature-label">APPROVED BY:</div></td>',
+            '<td><div class="signature-name">Received &lt;Manager&gt;</div><div class="signature-label">RECEIVED BY:</div></td>',
+        ] as $signatureCell) {
+            $this->assertStringContainsString($signatureCell, $html);
+        }
     }
 
     private function employeeWithPrintPermission(): User

@@ -1,0 +1,403 @@
+<h2>Voucher form redesign · v2</h2>
+<p class="subtitle">Updated from your feedback: project and scope share one horizontal row, separated by a dash.</p>
+
+<style>
+    .voucher-v2 {
+        overflow: visible;
+        color: #16201d;
+        font: 14px/1.45 Arial, sans-serif;
+    }
+
+    .voucher-v2 * {
+        box-sizing: border-box;
+    }
+
+    .v2-paper {
+        padding: 22px 24px 18px;
+        border: 1px solid #262626;
+        background: #fff;
+        box-shadow: 0 8px 20px rgb(25 31 27 / 8%);
+    }
+
+    .v2-toolbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin: -22px -24px 20px;
+        padding: 13px 18px;
+        border-bottom: 1px solid #d5e2d8;
+        background: #f5f7f3;
+    }
+
+    .v2-toolbar strong {
+        font-size: 15px;
+    }
+
+    .v2-toolbar span {
+        color: #63716c;
+        font-size: 12px;
+    }
+
+    .v2-title {
+        margin: 0 0 18px;
+        color: #171717;
+        font: 700 24px Georgia, serif;
+        text-align: center;
+        text-decoration: underline;
+    }
+
+    .v2-header-fields {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 230px;
+        gap: 20px;
+        margin-bottom: 14px;
+    }
+
+    .v2-field {
+        display: grid;
+        grid-template-columns: max-content minmax(0, 1fr);
+        align-items: baseline;
+        gap: 12px;
+        min-width: 0;
+    }
+
+    .v2-field > label {
+        color: #252a26;
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+    .v2-line {
+        width: 100%;
+        min-width: 0;
+        padding: 4px 3px 5px;
+        border: 0;
+        border-bottom: 1px solid #292d2a;
+        border-radius: 0;
+        background: transparent;
+        color: #171717;
+        font: inherit;
+    }
+
+    .v2-date {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        white-space: nowrap;
+    }
+
+    .v2-project-scope {
+        display: grid;
+        grid-template-columns: minmax(160px, .75fr) auto minmax(0, 1.25fr);
+        align-items: baseline;
+        gap: 10px;
+        min-width: 0;
+    }
+
+    .v2-combo {
+        position: relative;
+        min-width: 0;
+    }
+
+    .v2-combo input {
+        padding-right: 28px;
+    }
+
+    .v2-chevron {
+        position: absolute;
+        top: 50%;
+        right: 6px;
+        width: 17px;
+        height: 17px;
+        color: #63716c;
+        transform: translateY(-50%);
+    }
+
+    .v2-dash {
+        color: #63716c;
+        font-weight: 700;
+    }
+
+    .v2-menu {
+        position: absolute;
+        z-index: 3;
+        top: calc(100% + 5px);
+        right: 0;
+        left: 0;
+        overflow: hidden;
+        border: 1px solid #d5e2d8;
+        border-radius: 8px;
+        background: #fff;
+        box-shadow: 0 12px 24px rgb(22 32 29 / 14%);
+    }
+
+    .v2-menu-heading {
+        padding: 8px 12px 5px;
+        color: #63716c;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: .05em;
+        text-transform: uppercase;
+    }
+
+    .v2-option {
+        padding: 9px 12px;
+        color: #16201d;
+    }
+
+    .v2-option.is-active {
+        background: #edf4ee;
+        color: #16483d;
+        font-weight: 700;
+    }
+
+    .v2-option small {
+        display: block;
+        margin-top: 2px;
+        color: #63716c;
+        font-size: 11px;
+        font-weight: 400;
+    }
+
+    .v2-help {
+        margin: 6px 0 14px 190px;
+        color: #63716c;
+        font-size: 11px;
+    }
+
+    .v2-disabled {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 2px 0 16px 190px;
+        color: #7b8580;
+        font-size: 12px;
+    }
+
+    .v2-disabled strong {
+        color: #63716c;
+    }
+
+    .v2-chip {
+        padding: 3px 8px;
+        border: 1px solid #d8ddd9;
+        border-radius: 999px;
+        background: #f2f4f2;
+        font-size: 10px;
+        font-weight: 700;
+    }
+
+    .v2-particulars {
+        width: 100%;
+        border: 1px solid #242724;
+        border-collapse: collapse;
+        table-layout: fixed;
+    }
+
+    .v2-particulars th,
+    .v2-particulars td {
+        padding: 9px 12px;
+        border-bottom: 1px solid #242724;
+    }
+
+    .v2-particulars th {
+        letter-spacing: .18em;
+        text-align: center;
+    }
+
+    .v2-particulars th:last-child,
+    .v2-particulars td:last-child {
+        width: 24%;
+        border-left: 1px solid #242724;
+        text-align: right;
+    }
+
+    .v2-particulars td {
+        height: 48px;
+        color: #63716c;
+    }
+
+    .v2-particulars tfoot th,
+    .v2-particulars tfoot td {
+        border-top: 3px double #242724;
+        border-bottom: 3px double #242724;
+        color: #16201d;
+        font-weight: 700;
+    }
+
+    .v2-receipt {
+        margin: 18px 0 12px;
+        color: #252a26;
+    }
+
+    .v2-receipt strong {
+        text-decoration: underline;
+    }
+
+    .v2-signatures {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 20px 14px;
+        margin-top: 20px;
+    }
+
+    .v2-signature {
+        min-width: 0;
+        text-align: center;
+    }
+
+    .v2-signature input {
+        min-height: 34px;
+    }
+
+    .v2-signature > span {
+        display: block;
+        padding-top: 5px;
+        color: #252a26;
+        font-size: 11px;
+        font-weight: 700;
+    }
+
+    .v2-employee-combo {
+        position: relative;
+    }
+
+    .v2-employee-menu {
+        position: absolute;
+        z-index: 4;
+        top: calc(100% + 5px);
+        right: 0;
+        left: 0;
+        overflow: hidden;
+        border: 1px solid #d5e2d8;
+        border-radius: 8px;
+        background: #fff;
+        box-shadow: 0 12px 24px rgb(22 32 29 / 14%);
+        text-align: left;
+    }
+
+    .v2-note {
+        margin: 16px 0 0;
+        padding: 10px 12px;
+        border-left: 3px solid #e8b44e;
+        background: #fff8e7;
+        color: #5b4314;
+        font-size: 12px;
+    }
+
+    @media (max-width: 720px) {
+        .v2-paper {
+            padding: 18px 12px;
+        }
+
+        .v2-toolbar {
+            margin: -18px -12px 18px;
+        }
+
+        .v2-header-fields {
+            grid-template-columns: 1fr;
+        }
+
+        .v2-field {
+            grid-template-columns: 1fr;
+            gap: 4px;
+        }
+
+        .v2-project-scope {
+            grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+            grid-column: 1;
+        }
+
+        .v2-help,
+        .v2-disabled {
+            margin-left: 0;
+        }
+
+        .v2-signatures {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+</style>
+
+<div class="voucher-v2">
+    <div class="v2-paper">
+        <div class="v2-toolbar"><strong>New voucher</strong><span>Office voucher format</span></div>
+        <h3 class="v2-title">VOUCHER FORM</h3>
+
+        <div class="v2-header-fields">
+            <div class="v2-field">
+                <label>Paid to</label>
+                <input class="v2-line" value="Enter payee" aria-label="Paid to">
+            </div>
+            <div class="v2-field">
+                <label>Date</label>
+                <div class="v2-line v2-date">
+                    <span>November 30, 2026</span>
+                    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <rect x="3.5" y="5" width="17" height="15.5" rx="1.5"></rect>
+                        <path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17"></path>
+                    </svg>
+                </div>
+            </div>
+        </div>
+
+        <div class="v2-field">
+            <label>Cost Center/Project<br>(Scope of Work)</label>
+            <div class="v2-project-scope">
+                <div class="v2-combo">
+                    <input class="v2-line" value="North Wing" aria-label="Cost center or project">
+                    <svg class="v2-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m6 9 6 6 6-6"></path></svg>
+                    <div class="v2-menu" role="listbox" aria-label="Project suggestions">
+                        <div class="v2-menu-heading">Matching projects</div>
+                        <div class="v2-option is-active" role="option" aria-selected="true">North Wing</div>
+                        <div class="v2-option" role="option" aria-selected="false">North Wing Renovation</div>
+                        <div class="v2-option" role="option" aria-selected="false">Type a new project name<small>Can add it separately</small></div>
+                    </div>
+                </div>
+                <span class="v2-dash" aria-hidden="true">-</span>
+                <input class="v2-line" value="Scope of work" aria-label="Scope of work">
+            </div>
+        </div>
+        <p class="v2-help">Project and scope are entered on the same row, separated by a dash.</p>
+
+        <div class="v2-disabled">
+            <strong>Expense category</strong>
+            <span class="v2-chip">Disabled for now</span>
+            <span>Existing saved values remain preserved.</span>
+        </div>
+
+        <table class="v2-particulars" aria-label="Voucher particulars">
+            <thead><tr><th>PARTICULARS</th><th>Amount</th></tr></thead>
+            <tbody><tr><td>Particular description and line type</td><td>0.00</td></tr></tbody>
+            <tfoot><tr><th>TOTAL ₱</th><td>0.00</td></tr></tfoot>
+        </table>
+
+        <p class="v2-receipt">
+            RECEIVED FROM <strong>Mar-Vel Construction &amp; Supply</strong> the amount of PESOS Php __________
+            in <strong>full/partial</strong> payment of amount described above.
+        </p>
+
+        <div class="v2-signatures">
+            <div class="v2-signature"><input class="v2-line" value="Your Name" aria-label="Prepared by"><span>PREPARED BY:</span></div>
+            <div class="v2-signature">
+                <div class="v2-employee-combo">
+                    <input class="v2-line" value="A. Employee" aria-label="Recommended by">
+                    <div class="v2-employee-menu" role="listbox" aria-label="Employee suggestions">
+                        <div class="v2-menu-heading">Employees</div>
+                        <div class="v2-option is-active" role="option" aria-selected="true">A. Employee</div>
+                        <div class="v2-option" role="option" aria-selected="false">B. Coordinator</div>
+                        <div class="v2-option" role="option" aria-selected="false">Keep typed name<small>Does not create an account</small></div>
+                    </div>
+                </div>
+                <span>RECOMMENDED BY:</span>
+            </div>
+            <div class="v2-signature"><input class="v2-line" value="" aria-label="Noted by"><span>NOTED BY:</span></div>
+            <div class="v2-signature"><input class="v2-line" value="" aria-label="Checked by"><span>CHECKED BY:</span></div>
+            <div class="v2-signature"><input class="v2-line" value="" aria-label="Approved by"><span>APPROVED BY:</span></div>
+            <div class="v2-signature"><input class="v2-line" value="" aria-label="Received by"><span>RECEIVED BY:</span></div>
+        </div>
+
+        <p class="v2-note">These are printed-name fields only. The signed-in account remains separately recorded as the actor for creation and future activity history.</p>
+    </div>
+</div>

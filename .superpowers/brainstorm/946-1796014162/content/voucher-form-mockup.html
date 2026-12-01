@@ -1,0 +1,408 @@
+<h2>Voucher form redesign</h2>
+<p class="subtitle">Review the proposed screen changes. The office voucher structure stays intact; this focuses on clearer entry and suggestions.</p>
+
+<style>
+    .voucher-preview {
+        overflow: visible;
+        border: 1px solid #d5e2d8;
+        border-radius: 12px;
+        background: #f5f7f3;
+        color: #16201d;
+        font: 14px/1.45 Arial, sans-serif;
+    }
+
+    .voucher-preview * {
+        box-sizing: border-box;
+    }
+
+    .voucher-preview-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+        padding: 14px 18px;
+        border-bottom: 1px solid #d5e2d8;
+    }
+
+    .voucher-preview-top strong {
+        font-size: 15px;
+    }
+
+    .voucher-preview-top span {
+        color: #63716c;
+        font-size: 12px;
+    }
+
+    .voucher-preview-paper {
+        margin: 18px;
+        padding: 22px 24px 18px;
+        border: 1px solid #262626;
+        background: #fff;
+        box-shadow: 0 8px 20px rgb(25 31 27 / 8%);
+    }
+
+    .voucher-preview h3 {
+        margin: 0 0 18px;
+        color: #171717;
+        font: 700 24px Georgia, serif;
+        text-align: center;
+        text-decoration: underline;
+    }
+
+    .voucher-preview-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 220px;
+        gap: 16px;
+        margin-bottom: 12px;
+    }
+
+    .voucher-inline-field {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        min-width: 0;
+    }
+
+    .voucher-inline-field label {
+        flex: 0 0 auto;
+        color: #252a26;
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+    .voucher-line-input {
+        width: 100%;
+        min-width: 0;
+        padding: 3px 4px 5px;
+        border: 0;
+        border-bottom: 1px solid #292d2a;
+        border-radius: 0;
+        background: transparent;
+        color: #171717;
+        font: inherit;
+    }
+
+    .voucher-date-value {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        white-space: nowrap;
+    }
+
+    .voucher-combo {
+        position: relative;
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    .voucher-combo-input {
+        padding-right: 34px;
+    }
+
+    .voucher-combo-chevron {
+        position: absolute;
+        top: 50%;
+        right: 8px;
+        width: 18px;
+        height: 18px;
+        color: #63716c;
+        transform: translateY(-50%);
+    }
+
+    .voucher-suggestions {
+        position: absolute;
+        z-index: 2;
+        top: calc(100% + 5px);
+        right: 0;
+        left: 0;
+        overflow: hidden;
+        border: 1px solid #d5e2d8;
+        border-radius: 8px;
+        background: #fff;
+        box-shadow: 0 12px 24px rgb(22 32 29 / 14%);
+    }
+
+    .voucher-suggestions-label {
+        padding: 8px 12px 5px;
+        color: #63716c;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+    }
+
+    .voucher-suggestion {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 9px 12px;
+        color: #16201d;
+    }
+
+    .voucher-suggestion.is-active {
+        background: #edf4ee;
+        color: #16483d;
+        font-weight: 700;
+    }
+
+    .voucher-suggestion small {
+        color: #63716c;
+        font-size: 11px;
+        font-weight: 400;
+    }
+
+    .voucher-combo-hint {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        margin: 5px 0 0 150px;
+        color: #63716c;
+        font-size: 11px;
+    }
+
+    .voucher-disabled-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 7px 0 16px;
+        color: #7b8580;
+        font-size: 12px;
+    }
+
+    .voucher-disabled-row strong {
+        color: #63716c;
+    }
+
+    .voucher-disabled-chip {
+        padding: 3px 8px;
+        border: 1px solid #d8ddd9;
+        border-radius: 999px;
+        background: #f2f4f2;
+        font-size: 10px;
+        font-weight: 700;
+    }
+
+    .voucher-particulars {
+        width: 100%;
+        margin-top: 16px;
+        border: 1px solid #242724;
+        border-collapse: collapse;
+        table-layout: fixed;
+    }
+
+    .voucher-particulars th,
+    .voucher-particulars td {
+        padding: 9px 12px;
+        border-bottom: 1px solid #242724;
+    }
+
+    .voucher-particulars th {
+        letter-spacing: .18em;
+        text-align: center;
+    }
+
+    .voucher-particulars th:last-child,
+    .voucher-particulars td:last-child {
+        width: 24%;
+        border-left: 1px solid #242724;
+        text-align: right;
+    }
+
+    .voucher-particulars td {
+        height: 50px;
+        color: #63716c;
+    }
+
+    .voucher-particulars tfoot th,
+    .voucher-particulars tfoot td {
+        border-top: 3px double #242724;
+        border-bottom: 3px double #242724;
+        color: #16201d;
+        font-weight: 700;
+    }
+
+    .voucher-receipt-preview {
+        margin: 18px 0 12px;
+        color: #252a26;
+    }
+
+    .voucher-receipt-preview strong {
+        text-decoration: underline;
+    }
+
+    .voucher-signatures-preview {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 20px 14px;
+        margin-top: 22px;
+    }
+
+    .voucher-signature-preview {
+        min-width: 0;
+        text-align: center;
+    }
+
+    .voucher-signature-preview .voucher-combo {
+        display: block;
+        text-align: left;
+    }
+
+    .voucher-signature-preview .voucher-line-input {
+        min-height: 34px;
+    }
+
+    .voucher-signature-preview > span {
+        display: block;
+        padding-top: 5px;
+        color: #252a26;
+        font-size: 11px;
+        font-weight: 700;
+    }
+
+    .voucher-proposal-note {
+        margin: 0 18px 18px;
+        padding: 10px 12px;
+        border-left: 3px solid #e8b44e;
+        background: #fff8e7;
+        color: #5b4314;
+        font-size: 12px;
+    }
+
+    @media (max-width: 720px) {
+        .voucher-preview-paper {
+            margin: 10px;
+            padding: 16px 12px;
+        }
+
+        .voucher-preview-row {
+            grid-template-columns: 1fr;
+        }
+
+        .voucher-inline-field {
+            align-items: flex-start;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .voucher-combo-hint {
+            margin-left: 0;
+        }
+
+        .voucher-signatures-preview {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+</style>
+
+<div class="voucher-preview">
+    <div class="voucher-preview-top">
+        <strong>New voucher</strong>
+        <span>Voucher form · screen entry</span>
+    </div>
+
+    <div class="voucher-preview-paper">
+        <h3>VOUCHER FORM</h3>
+
+        <div class="voucher-preview-row">
+            <div class="voucher-inline-field">
+                <label>Paid to</label>
+                <input class="voucher-line-input" value="Enter payee" aria-label="Paid to">
+            </div>
+            <div class="voucher-inline-field">
+                <label>Date</label>
+                <div class="voucher-line-input voucher-date-value">
+                    <span>November 30, 2026</span>
+                    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <rect x="3.5" y="5" width="17" height="15.5" rx="1.5"></rect>
+                        <path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17"></path>
+                    </svg>
+                </div>
+            </div>
+        </div>
+
+        <div class="voucher-inline-field">
+            <label>Cost Center/Project</label>
+            <div class="voucher-combo">
+                <input class="voucher-line-input voucher-combo-input" value="North Wing" aria-label="Project">
+                <svg class="voucher-combo-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="m6 9 6 6 6-6"></path>
+                </svg>
+                <div class="voucher-suggestions" role="listbox" aria-label="Project suggestions">
+                    <div class="voucher-suggestions-label">Matching projects</div>
+                    <div class="voucher-suggestion is-active" role="option" aria-selected="true">
+                        <span>North Wing</span><small>Enter to select</small>
+                    </div>
+                    <div class="voucher-suggestion" role="option" aria-selected="false">
+                        <span>North Wing Renovation</span>
+                    </div>
+                    <div class="voucher-suggestion" role="option" aria-selected="false">
+                        <span>Type a new project name</span><small>Can add separately</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="voucher-combo-hint"><span>Type to filter; use ↑ ↓ and Enter to choose.</span><span>Scope of work remains beside the project.</span></div>
+
+        <div class="voucher-inline-field" style="margin-top: 14px">
+            <label>Scope of work</label>
+            <input class="voucher-line-input" value="" aria-label="Scope of work">
+        </div>
+        <div class="voucher-disabled-row">
+            <strong>Expense category</strong>
+            <span class="voucher-disabled-chip">Disabled for now</span>
+            <span>Existing saved values remain preserved.</span>
+        </div>
+
+        <table class="voucher-particulars" aria-label="Voucher particulars">
+            <thead><tr><th>PARTICULARS</th><th>Amount</th></tr></thead>
+            <tbody><tr><td>Particular description and line type</td><td>0.00</td></tr></tbody>
+            <tfoot><tr><th>TOTAL ₱</th><td>0.00</td></tr></tfoot>
+        </table>
+
+        <p class="voucher-receipt-preview">
+            RECEIVED FROM <strong>Mar-Vel Construction &amp; Supply</strong> the amount of PESOS Php __________
+            in <strong>full/partial</strong> payment of amount described above.
+        </p>
+
+        <div class="voucher-signatures-preview">
+            <div class="voucher-signature-preview">
+                <input class="voucher-line-input" value="Your Name" aria-label="Prepared by">
+                <span>PREPARED BY:</span>
+            </div>
+            <div class="voucher-signature-preview">
+                <div class="voucher-combo">
+                    <input class="voucher-line-input voucher-combo-input" value="A. Employee" aria-label="Recommended by">
+                    <div class="voucher-suggestions" role="listbox" aria-label="Employee suggestions">
+                        <div class="voucher-suggestions-label">Employees</div>
+                        <div class="voucher-suggestion is-active" role="option" aria-selected="true"><span>A. Employee</span></div>
+                        <div class="voucher-suggestion" role="option" aria-selected="false"><span>B. Coordinator</span></div>
+                        <div class="voucher-suggestion" role="option" aria-selected="false"><span>Keep typed name</span><small>Not added as an account</small></div>
+                    </div>
+                </div>
+                <span>RECOMMENDED BY:</span>
+            </div>
+            <div class="voucher-signature-preview">
+                <input class="voucher-line-input" value="" aria-label="Noted by">
+                <span>NOTED BY:</span>
+            </div>
+            <div class="voucher-signature-preview">
+                <input class="voucher-line-input" value="" aria-label="Checked by">
+                <span>CHECKED BY:</span>
+            </div>
+            <div class="voucher-signature-preview">
+                <input class="voucher-line-input" value="" aria-label="Approved by">
+                <span>APPROVED BY:</span>
+            </div>
+            <div class="voucher-signature-preview">
+                <input class="voucher-line-input" value="" aria-label="Received by">
+                <span>RECEIVED BY:</span>
+            </div>
+        </div>
+    </div>
+
+    <p class="voucher-proposal-note">
+        The names entered in these fields are printed-name snapshots only. The signed-in account remains the separate actor recorded for voucher creation and future activity history.
+    </p>
+</div>

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import Icon from '@/Components/Icon.vue';
+import ComboBox from '@/Components/ComboBox.vue';
+import type { ComboBoxOption } from '@/Components/ComboBox.vue';
 import InputError from '@/Components/InputError.vue';
 import PageHeader from '@/Components/PageHeader.vue';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
@@ -16,7 +18,19 @@ interface ProjectOption {
 interface VoucherItem {
     description: string;
     amount: string;
-    line_type: 'expense' | 'deduction';
+    line_type: 'expense' | 'deduction' | 'heading';
+}
+
+interface VoucherItemRecord {
+    description: string;
+    amount: string | null;
+    line_type: 'expense' | 'deduction' | 'heading';
+}
+
+interface VoucherRemark {
+    id?: number;
+    text: string;
+    color: 'black' | 'red';
 }
 
 interface VoucherRecord {
@@ -27,14 +41,18 @@ interface VoucherRecord {
     project_id: number;
     project_name_snapshot: string;
     scope_of_work: string | null;
-    expense_category: string | null;
-    payment_type: 'full' | 'partial';
     created_by: string;
     prepared_by: string;
+    recommended_by: string | null;
+    noted_by: string | null;
+    checked_by: string | null;
+    approved_by: string | null;
+    received_by: string | null;
     total_amount: string;
     status: 'draft' | 'printed' | 'reprint_required' | 'cancelled';
     record_version: number;
-    items: VoucherItem[];
+    items: VoucherItemRecord[];
+    remarks: VoucherRemark[];
 }
 
 interface VoucherFormData {
@@ -44,10 +62,14 @@ interface VoucherFormData {
     payee: string;
     project_id: number | null;
     scope_of_work: string;
-    expense_category: string;
-    payment_type: 'full' | 'partial';
     prepared_by: string;
+    recommended_by: string;
+    noted_by: string;
+    checked_by: string;
+    approved_by: string;
+    received_by: string;
     items: VoucherItem[];
+    remarks: VoucherRemark[];
 }
 
 interface PrintSettings {
@@ -61,6 +83,7 @@ interface PrintSettings {
 const props = defineProps<{
     voucher: VoucherRecord | null;
     projects: ProjectOption[];
+    employees: string[];
     preparedBy: string;
     today: string;
     printSettings: PrintSettings;
@@ -75,7 +98,12 @@ const selectedProjectName = (voucher: VoucherRecord | null) =>
             ?? voucher.project_name_snapshot;
 const projectInput = ref(selectedProjectName(props.voucher));
 const projectForm = useForm({ name: '' });
+const voucherDateInput = ref<HTMLInputElement | null>(null);
 const staleConflict = ref(false);
+const projectOptions = computed<ComboBoxOption[]>(() =>
+    props.projects.map((project) => ({ label: project.name, value: String(project.id) })));
+const employeeOptions = computed<ComboBoxOption[]>(() =>
+    props.employees.map((name, index) => ({ label: name, value: `${name}-${index}` })));
 
 const form = useForm<VoucherFormData>({
     record_version: props.voucher?.record_version ?? null,
@@ -84,12 +112,16 @@ const form = useForm<VoucherFormData>({
     payee: props.voucher?.payee ?? '',
     project_id: props.voucher?.project_id ?? null,
     scope_of_work: props.voucher?.scope_of_work ?? '',
-    expense_category: props.voucher?.expense_category ?? '',
-    payment_type: props.voucher?.payment_type ?? 'full',
     prepared_by: props.voucher?.prepared_by ?? props.preparedBy,
-    items: props.voucher?.items.map((item) => ({ ...item })) ?? [
+    recommended_by: props.voucher?.recommended_by ?? '',
+    noted_by: props.voucher?.noted_by ?? '',
+    checked_by: props.voucher?.checked_by ?? '',
+    approved_by: props.voucher?.approved_by ?? '',
+    received_by: props.voucher?.received_by ?? '',
+    items: props.voucher?.items.map((item) => ({ ...item, amount: item.amount ?? '' })) ?? [
         { description: '', amount: '', line_type: 'expense' },
     ],
+    remarks: props.voucher?.remarks.map((remark) => ({ ...remark })) ?? [],
 });
 
 const cancelForm = useForm({
@@ -116,6 +148,20 @@ const effectiveDateLabel = computed(() => {
 
     return year && month && day ? `${month}/${day}/${year}` : '';
 });
+const voucherDateLabel = computed(() => {
+    const [year, month, day] = form.voucher_date.split('-').map(Number);
+
+    if (!year || !month || !day) {
+        return '';
+    }
+
+    return new Intl.DateTimeFormat('en-US', {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+        timeZone: 'UTC',
+    }).format(new Date(Date.UTC(year, month - 1, day)));
+});
 const statusLabel = (value: string) => value.replace(/_/g, ' ');
 const matchingProject = computed(() => {
     const normalizedName = projectInput.value.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -125,6 +171,10 @@ const matchingProject = computed(() => {
 });
 const canAddProject = computed(() =>
     projectInput.value.trim() !== '' && !matchingProject.value && !projectForm.processing);
+const projectAddOptionLabel = computed(() =>
+    canAddProject.value && !isCancelled.value
+        ? `Add “${projectInput.value.trim()}” to projects`
+        : '');
 
 const centsFor = (value: string): number => {
     const [whole = '', fractional = ''] = value.trim().split('.');
@@ -138,6 +188,10 @@ const centsFor = (value: string): number => {
 
 const totalPreview = computed(() => {
     const total = form.items.reduce((sum, item) => {
+        if (item.line_type === 'heading') {
+            return sum;
+        }
+
         const amount = centsFor(item.amount);
 
         return sum + (item.line_type === 'deduction' ? -amount : amount);
@@ -152,8 +206,17 @@ const totalPreview = computed(() => {
 const itemError = (index: number, field: keyof VoucherItem) =>
     Object.entries(form.errors).find(([key]) => key === `items.${index}.${field}`)?.[1];
 
+const remarkError = (index: number, field: keyof VoucherRemark) =>
+    Object.entries(form.errors).find(([key]) => key === `remarks.${index}.${field}`)?.[1];
+
 const addItem = () => {
     form.items.push({ description: '', amount: '', line_type: 'expense' });
+};
+
+const handleLineTypeChange = (item: VoucherItem) => {
+    if (item.line_type === 'heading') {
+        item.amount = '';
+    }
 };
 
 const removeItem = (index: number) => {
@@ -162,13 +225,26 @@ const removeItem = (index: number) => {
     }
 };
 
+const addRemark = () => {
+    form.remarks.push({ text: '', color: 'black' });
+};
+
+const removeRemark = (index: number) => {
+    form.remarks.splice(index, 1);
+};
+
 watch(projectInput, () => {
     form.project_id = matchingProject.value?.id ?? null;
     form.clearErrors('project_id');
 });
 
-const addProject = () => {
-    projectForm.name = projectInput.value.trim();
+const addProject = (name: string) => {
+    projectForm.name = name.trim();
+
+    if (!projectForm.name) {
+        return;
+    }
+
     const destination = props.voucher
         ? route('vouchers.edit.projects.store', props.voucher.id)
         : route('vouchers.projects.store');
@@ -186,6 +262,28 @@ const addProject = () => {
             projectForm.reset();
         },
     });
+};
+
+const selectProject = (option: ComboBoxOption) => {
+    form.project_id = Number(option.value);
+    form.clearErrors('project_id');
+};
+
+const openVoucherDatePicker = () => {
+    const input = voucherDateInput.value;
+
+    if (!input || input.disabled) {
+        return;
+    }
+
+    if (typeof input.showPicker === 'function') {
+        input.showPicker();
+
+        return;
+    }
+
+    input.focus();
+    input.click();
 };
 
 const submit = () => {
@@ -223,10 +321,14 @@ const applyFreshVoucher = (voucher: VoucherRecord) => {
         payee: voucher.payee,
         project_id: voucher.project_id,
         scope_of_work: voucher.scope_of_work ?? '',
-        expense_category: voucher.expense_category ?? '',
-        payment_type: voucher.payment_type,
         prepared_by: voucher.prepared_by,
-        items: voucher.items.map((item) => ({ ...item })),
+        recommended_by: voucher.recommended_by ?? '',
+        noted_by: voucher.noted_by ?? '',
+        checked_by: voucher.checked_by ?? '',
+        approved_by: voucher.approved_by ?? '',
+        received_by: voucher.received_by ?? '',
+        items: voucher.items.map((item) => ({ ...item, amount: item.amount ?? '' })),
+        remarks: voucher.remarks.map((remark) => ({ ...remark })),
     };
 
     form.defaults(freshData);
@@ -316,7 +418,7 @@ onBeforeUnmount(removeInvalidListener);
     <Head :title="isEditing ? `Edit ${voucher?.voucher_number}` : 'New voucher'" />
 
     <AuthenticatedLayout>
-        <div class="mx-auto max-w-6xl">
+        <div class="mx-auto w-full max-w-screen-2xl">
             <PageHeader
                 :title="isEditing ? 'Edit voucher' : 'New voucher'"
                 description="Complete this screen in the same order and layout as the printed office voucher."
@@ -397,69 +499,61 @@ onBeforeUnmount(removeInvalidListener);
                                 <InputError :message="form.errors.payee" />
                             </div>
                             <div class="voucher-paper-field voucher-paper-date">
-                                <label for="voucher-date">Date</label>
-                                <input id="voucher-date" v-model="form.voucher_date" type="date" required :disabled="isCancelled">
+                                <label id="voucher-date-label" for="voucher-date">Date</label>
+                                <div class="voucher-date-value">
+                                    <span aria-hidden="true">{{ voucherDateLabel }}</span>
+                                    <input
+                                        id="voucher-date"
+                                        ref="voucherDateInput"
+                                        v-model="form.voucher_date"
+                                        type="date"
+                                        required
+                                        :disabled="isCancelled"
+                                    >
+                                    <button
+                                        type="button"
+                                        :disabled="isCancelled"
+                                        aria-label="Choose voucher date"
+                                        @click="openVoucherDatePicker"
+                                    >
+                                        <Icon name="calendar" :size="17" />
+                                    </button>
+                                </div>
                                 <InputError :message="form.errors.voucher_date" />
                             </div>
                         </div>
 
                         <section class="voucher-project-field" aria-labelledby="project-heading">
-                            <label id="project-heading" for="project-name">Cost Center/Project (Scope of Work)</label>
-                            <div class="voucher-project-line">
-                                <input
-                                    id="project-name"
-                                    v-model="projectInput"
-                                    list="voucher-project-options"
-                                    type="text"
-                                    maxlength="255"
-                                    required
-                                    :disabled="isCancelled"
-                                    aria-describedby="project-name-error"
-                                    :aria-invalid="Boolean(form.errors.project_id)"
-                                    autocomplete="off"
-                                >
-                                <span class="voucher-separator" aria-hidden="true">-</span>
-                                <input
-                                    id="scope-of-work"
-                                    v-model="form.scope_of_work"
-                                    type="text"
-                                    maxlength="2000"
-                                    :disabled="isCancelled"
-                                    aria-label="Scope of work"
-                                >
-                                <template v-if="form.expense_category.trim()">
+                            <div class="voucher-project-row">
+                                <label id="project-heading" for="project-name">Cost Center/Project (Scope of Work)</label>
+                                <div class="voucher-project-line">
+                                    <ComboBox
+                                        id="project-name"
+                                        label-id="project-heading"
+                                        v-model="projectInput"
+                                        :options="projectOptions"
+                                        :create-option-label="projectAddOptionLabel"
+                                        placeholder="Search or select a project"
+                                        :disabled="isCancelled || projectForm.processing"
+                                        described-by="project-name-error"
+                                        :invalid="Boolean(form.errors.project_id)"
+                                        @select="selectProject"
+                                        @create="addProject"
+                                    />
                                     <span class="voucher-separator" aria-hidden="true">-</span>
                                     <input
-                                        id="expense-category"
-                                        v-model="form.expense_category"
+                                        id="scope-of-work"
+                                        v-model="form.scope_of_work"
                                         type="text"
                                         maxlength="2000"
+                                        placeholder="scope of work"
                                         :disabled="isCancelled"
-                                        aria-label="Expense category"
+                                        aria-label="Scope of work"
                                     >
-                                </template>
+                                </div>
                             </div>
-                            <datalist id="voucher-project-options">
-                                <option v-for="project in projects" :key="project.id" :value="project.name" />
-                            </datalist>
                             <InputError id="project-name-error" :message="form.errors.project_id" />
-                            <div class="voucher-project-helper screen-only">
-                                <p>Project, scope, and category remain separate in the voucher record.</p>
-                                <button
-                                    v-if="canAddProject && !isCancelled"
-                                    type="button"
-                                    :disabled="projectForm.processing"
-                                    @click="addProject"
-                                >
-                                    Add “{{ projectInput.trim() }}” to projects
-                                </button>
-                                <InputError :message="projectForm.errors.name" />
-                            </div>
-                            <label v-if="!form.expense_category.trim()" class="voucher-category-toggle screen-only" for="expense-category">
-                                <span>Add category</span>
-                                <input id="expense-category" v-model="form.expense_category" type="text" maxlength="2000" :disabled="isCancelled" aria-label="Expense category">
-                            </label>
-                            <InputError v-if="form.expense_category.trim()" :message="form.errors.expense_category" />
+                            <InputError class="screen-only" :message="projectForm.errors.name" />
                             <InputError :message="form.errors.scope_of_work" />
                         </section>
 
@@ -488,27 +582,30 @@ onBeforeUnmount(removeInvalidListener);
                                             />
                                             <div class="voucher-item-controls screen-only">
                                                 <label :for="'item-type-' + index">Line type</label>
-                                                <select :id="'item-type-' + index" v-model="item.line_type" :disabled="isCancelled">
+                                                <select :id="'item-type-' + index" v-model="item.line_type" :disabled="isCancelled" @change="handleLineTypeChange(item)">
                                                     <option value="expense">Expense</option>
                                                     <option value="deduction">Deduction</option>
+                                                    <option value="heading">Description only</option>
                                                 </select>
                                                 <InputError :message="itemError(index, 'description')" />
                                                 <InputError :message="itemError(index, 'line_type')" />
                                             </div>
                                         </td>
                                         <td class="voucher-amount-cell">
-                                            <label class="sr-only" :for="'item-amount-' + index">Amount for particular {{ index + 1 }}</label>
-                                            <input
-                                                :id="'item-amount-' + index"
-                                                v-model="item.amount"
-                                                type="text"
-                                                inputmode="decimal"
-                                                pattern="[0-9]+(\.[0-9]{1,2})?"
-                                                required
-                                                :disabled="isCancelled"
-                                                :aria-invalid="Boolean(itemError(index, 'amount'))"
-                                            >
-                                            <InputError :message="itemError(index, 'amount')" />
+                                            <template v-if="item.line_type !== 'heading'">
+                                                <label class="sr-only" :for="'item-amount-' + index">Amount for particular {{ index + 1 }}</label>
+                                                <input
+                                                    :id="'item-amount-' + index"
+                                                    v-model="item.amount"
+                                                    type="text"
+                                                    inputmode="decimal"
+                                                    pattern="[0-9]+(\.[0-9]{1,2})?"
+                                                    required
+                                                    :disabled="isCancelled"
+                                                    :aria-invalid="Boolean(itemError(index, 'amount'))"
+                                                >
+                                                <InputError :message="itemError(index, 'amount')" />
+                                            </template>
                                         </td>
                                         <td class="voucher-edit-cell screen-only">
                                             <button
@@ -517,6 +614,41 @@ onBeforeUnmount(removeInvalidListener);
                                                 :disabled="form.items.length === 1"
                                                 :aria-label="'Remove particular ' + (index + 1)"
                                                 @click="removeItem(index)"
+                                            >
+                                                Remove
+                                            </button>
+                                        </td>
+                                    </tr>
+                                    <tr v-for="(remark, index) in form.remarks" :key="remark.id ?? `new-${index}`" class="voucher-remark-row">
+                                        <td class="voucher-description-cell">
+                                            <label class="sr-only" :for="'remark-text-' + index">Remark {{ index + 1 }}</label>
+                                            <textarea
+                                                :id="'remark-text-' + index"
+                                                v-model="remark.text"
+                                                :class="'voucher-remark-text--' + remark.color"
+                                                rows="1"
+                                                maxlength="2000"
+                                                required
+                                                :disabled="isCancelled"
+                                                :aria-invalid="Boolean(remarkError(index, 'text'))"
+                                            />
+                                            <div class="voucher-item-controls screen-only">
+                                                <label :for="'remark-color-' + index">Remark color</label>
+                                                <select :id="'remark-color-' + index" v-model="remark.color" :disabled="isCancelled">
+                                                    <option value="black">Black</option>
+                                                    <option value="red">Red</option>
+                                                </select>
+                                                <InputError :message="remarkError(index, 'text')" />
+                                                <InputError :message="remarkError(index, 'color')" />
+                                            </div>
+                                        </td>
+                                        <td class="voucher-amount-cell" />
+                                        <td class="voucher-edit-cell screen-only">
+                                            <button
+                                                v-if="!isCancelled"
+                                                type="button"
+                                                :aria-label="'Remove remark ' + (index + 1)"
+                                                @click="removeRemark(index)"
                                             >
                                                 Remove
                                             </button>
@@ -534,6 +666,7 @@ onBeforeUnmount(removeInvalidListener);
 
                             <div class="voucher-particulars-actions screen-only">
                                 <button v-if="!isCancelled" type="button" @click="addItem">+ Add particular</button>
+                                <button v-if="!isCancelled" type="button" @click="addRemark">+ Add remark</button>
                                 <p>Amounts are entered as positive values. Deductions reduce the total.</p>
                                 <InputError :message="form.errors.items" />
                             </div>
@@ -543,27 +676,47 @@ onBeforeUnmount(removeInvalidListener);
                         <div class="voucher-receipt">
                             RECEIVED FROM <strong>{{ printSettings.company_name }}</strong> the amount of PESOS Php
                             <span class="voucher-amount-line" aria-hidden="true"></span>
-                            <span class="voucher-payment-choice screen-only" role="group" aria-label="Payment type">
-                                <label><input v-model="form.payment_type" name="payment_type" type="radio" value="full" :disabled="isCancelled"> Full</label>
-                                <label><input v-model="form.payment_type" name="payment_type" type="radio" value="partial" :disabled="isCancelled"> Partial</label>
-                            </span>
-                            <InputError class="screen-only" :message="form.errors.payment_type" />
-                            <span class="voucher-payment-static print-only">{{ form.payment_type }} payment</span>
+                            <span class="voucher-payment-static">full/partial</span>
                             of amount described above.
                         </div>
 
                         <section class="voucher-signatures" aria-label="Paper signature roles">
-                            <div class="voucher-signature">
+                            <div class="voucher-signature voucher-signature--prepared">
                                 <label for="prepared-by">Prepared by</label>
                                 <input id="prepared-by" v-model="form.prepared_by" type="text" maxlength="255" required :disabled="isCancelled">
                                 <InputError :message="form.errors.prepared_by" />
                                 <span>PREPARED BY:</span>
                             </div>
-                            <div class="voucher-signature"><div class="voucher-signature-line"></div><span>RECOMMENDED BY:</span></div>
-                            <div class="voucher-signature"><div class="voucher-signature-line"></div><span>NOTED BY:</span></div>
-                            <div class="voucher-signature"><div class="voucher-signature-line"></div><span>CHECKED BY:</span></div>
-                            <div class="voucher-signature"><div class="voucher-signature-line"></div><span>APPROVED BY:</span></div>
-                            <div class="voucher-signature"><div class="voucher-signature-line"></div><span>RECEIVED BY:</span></div>
+                            <div class="voucher-signature">
+                                <label id="recommended-by-label" class="sr-only" for="recommended-by">Recommended by</label>
+                                <ComboBox id="recommended-by" label-id="recommended-by-label" v-model="form.recommended_by" :options="employeeOptions" placeholder="Select or type a name" :disabled="isCancelled" described-by="recommended-by-error" :invalid="Boolean(form.errors.recommended_by)" />
+                                <InputError id="recommended-by-error" :message="form.errors.recommended_by" />
+                                <span>RECOMMENDED BY:</span>
+                            </div>
+                            <div class="voucher-signature">
+                                <label id="noted-by-label" class="sr-only" for="noted-by">Noted by</label>
+                                <ComboBox id="noted-by" label-id="noted-by-label" v-model="form.noted_by" :options="employeeOptions" placeholder="Select or type a name" :disabled="isCancelled" described-by="noted-by-error" :invalid="Boolean(form.errors.noted_by)" />
+                                <InputError id="noted-by-error" :message="form.errors.noted_by" />
+                                <span>NOTED BY:</span>
+                            </div>
+                            <div class="voucher-signature">
+                                <label id="checked-by-label" class="sr-only" for="checked-by">Checked by</label>
+                                <ComboBox id="checked-by" label-id="checked-by-label" v-model="form.checked_by" :options="employeeOptions" placeholder="Select or type a name" :disabled="isCancelled" described-by="checked-by-error" :invalid="Boolean(form.errors.checked_by)" />
+                                <InputError id="checked-by-error" :message="form.errors.checked_by" />
+                                <span>CHECKED BY:</span>
+                            </div>
+                            <div class="voucher-signature">
+                                <label id="approved-by-label" class="sr-only" for="approved-by">Approved by</label>
+                                <ComboBox id="approved-by" label-id="approved-by-label" v-model="form.approved_by" :options="employeeOptions" placeholder="Select or type a name" :disabled="isCancelled" described-by="approved-by-error" :invalid="Boolean(form.errors.approved_by)" />
+                                <InputError id="approved-by-error" :message="form.errors.approved_by" />
+                                <span>APPROVED BY:</span>
+                            </div>
+                            <div class="voucher-signature">
+                                <label id="received-by-label" class="sr-only" for="received-by">Received by</label>
+                                <ComboBox id="received-by" label-id="received-by-label" v-model="form.received_by" :options="employeeOptions" placeholder="Select or type a name" :disabled="isCancelled" described-by="received-by-error" :invalid="Boolean(form.errors.received_by)" />
+                                <InputError id="received-by-error" :message="form.errors.received_by" />
+                                <span>RECEIVED BY:</span>
+                            </div>
                         </section>
 
                         <footer class="voucher-paper-footer">

@@ -88,13 +88,13 @@ class PrintVouchersAction
         $snapshot['project_scope_label'] = collect([
             $snapshot['project_name_snapshot'],
             $snapshot['scope_of_work'],
-            $snapshot['expense_category'],
         ])->filter(fn (?string $value): bool => trim((string) $value) !== '')
             ->implode(' - ');
-        $snapshot['payment_type_label'] = $snapshot['payment_type'] === 'full' ? 'full' : 'partial';
         $snapshot['total_label'] = $this->formatAmount((string) $snapshot['total_amount']);
         $snapshot['items'] = array_map(function (array $item): array {
-            $item['amount_label'] = $this->formatAmount((string) $item['amount']);
+            $item['amount_label'] = $item['line_type'] === 'heading'
+                ? ''
+                : $this->formatAmount((string) $item['amount']);
 
             return $item;
         }, $snapshot['items']);
@@ -108,18 +108,44 @@ class PrintVouchersAction
     private function fitsHalfSheet(array $document): bool
     {
         $lines = 10;
+        $particularRowLines = [];
 
         foreach (['payee', 'project_scope_label'] as $field) {
             $lines += max(1, (int) ceil(mb_strlen((string) $document[$field]) / 68));
         }
 
         foreach ($document['items'] as $item) {
+            $rowLines = 0;
+
             foreach (preg_split('/\R/u', (string) $item['description']) ?: [''] as $line) {
-                $lines += max(1, (int) ceil(mb_strlen($line) / 92));
+                $rowLines += max(1, (int) ceil(mb_strlen($line) / 92));
+            }
+
+            $particularRowLines[] = $rowLines;
+            $lines += $rowLines;
+        }
+
+        foreach ($document['remarks'] ?? [] as $remark) {
+            $rowLines = 0;
+
+            foreach (preg_split('/\R/u', (string) $remark['text']) ?: [''] as $line) {
+                $rowLines += max(1, (int) ceil(mb_strlen($line) / 92));
+            }
+
+            $particularRowLines[] = $rowLines;
+            $lines += $rowLines;
+        }
+
+        $particularRowHeight = (128 / max(count($particularRowLines), 1)) - 6;
+        $maximumLinesPerRow = (int) floor($particularRowHeight / 11.5);
+
+        foreach ($particularRowLines as $rowLines) {
+            if ($rowLines > $maximumLinesPerRow) {
+                return false;
             }
         }
 
-        return $lines <= 27;
+        return $lines <= 20;
     }
 
     /**

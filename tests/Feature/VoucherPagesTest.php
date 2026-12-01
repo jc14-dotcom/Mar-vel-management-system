@@ -129,6 +129,38 @@ class VoucherPagesTest extends TestCase
                 ->where('projects.0.id', $project->id));
     }
 
+    public function test_voucher_forms_receive_sorted_active_employee_names_only(): void
+    {
+        $this->seed();
+        $employeeRole = Role::query()->where('name', 'employee')->firstOrFail();
+        $actor = User::factory()->create(['name' => 'Zoe Employee']);
+        $actor->roles()->attach($employeeRole);
+        $otherEmployee = User::factory()->create(['name' => 'Aaron Employee']);
+        $otherEmployee->roles()->attach($employeeRole);
+        $inactiveEmployee = User::factory()->create([
+            'name' => 'Inactive Employee',
+            'is_active' => false,
+        ]);
+        $inactiveEmployee->roles()->attach($employeeRole);
+        $admin = User::factory()->create(['name' => 'Admin Only']);
+        $admin->roles()->attach(Role::query()->where('name', 'super_admin')->firstOrFail());
+        $voucher = Voucher::factory()->create();
+
+        $this->actingAs($actor)
+            ->get('/vouchers/create')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->component('Vouchers/Form')
+                ->where('employees', ['Aaron Employee', 'Zoe Employee']));
+
+        $this->actingAs($actor)
+            ->get("/vouchers/{$voucher->id}/edit")
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->component('Vouchers/Form')
+                ->where('employees', ['Aaron Employee', 'Zoe Employee']));
+    }
+
     public function test_voucher_form_receives_the_current_print_layout_settings(): void
     {
         $employee = $this->employee();
@@ -151,6 +183,11 @@ class VoucherPagesTest extends TestCase
         $voucher = Voucher::factory()->create([
             'project_id' => $project->id,
             'project_name_snapshot' => 'West Wing',
+            'recommended_by' => 'Recommended Person',
+            'noted_by' => 'Noted Person',
+            'checked_by' => 'Checked Person',
+            'approved_by' => 'Approved Person',
+            'received_by' => 'Received Person',
         ]);
         DB::table('vouchers')->where('id', $voucher->id)->update(['record_version' => 3]);
         $voucher->refresh();
@@ -159,6 +196,24 @@ class VoucherPagesTest extends TestCase
             'amount' => '100.00',
             'line_type' => 'expense',
             'sort_order' => 0,
+        ]);
+        $voucher->items()->create([
+            'description' => 'Replacement parts',
+            'amount' => null,
+            'line_type' => 'heading',
+            'sort_order' => 1,
+        ]);
+        $firstRemark = $voucher->remarks()->create([
+            'text' => 'Check the first item',
+            'color' => 'black',
+            'sort_order' => 0,
+            'created_by' => $employee->id,
+        ]);
+        $secondRemark = $voucher->remarks()->create([
+            'text' => 'Urgent delivery',
+            'color' => 'red',
+            'sort_order' => 1,
+            'created_by' => $employee->id,
         ]);
 
         $this->actingAs($employee)
@@ -169,6 +224,18 @@ class VoucherPagesTest extends TestCase
                 ->where('voucher.id', $voucher->id)
                 ->where('voucher.record_version', 3)
                 ->where('voucher.items.0.description', 'Light fixtures')
+                ->where('voucher.items.1.description', 'Replacement parts')
+                ->where('voucher.items.1.amount', null)
+                ->where('voucher.items.1.line_type', 'heading')
+                ->where('voucher.remarks', [
+                    ['id' => $firstRemark->id, 'text' => 'Check the first item', 'color' => 'black'],
+                    ['id' => $secondRemark->id, 'text' => 'Urgent delivery', 'color' => 'red'],
+                ])
+                ->where('voucher.recommended_by', 'Recommended Person')
+                ->where('voucher.noted_by', 'Noted Person')
+                ->where('voucher.checked_by', 'Checked Person')
+                ->where('voucher.approved_by', 'Approved Person')
+                ->where('voucher.received_by', 'Received Person')
                 ->has('projects', 1)
                 ->where('projects.0.id', $project->id));
     }

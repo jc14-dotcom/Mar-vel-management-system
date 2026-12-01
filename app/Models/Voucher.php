@@ -25,6 +25,11 @@ class Voucher extends Model
         'payment_type',
         'created_by',
         'prepared_by',
+        'recommended_by',
+        'noted_by',
+        'checked_by',
+        'approved_by',
+        'received_by',
         'total_amount',
         'status',
     ];
@@ -51,6 +56,13 @@ class Voucher extends Model
     public function items(): HasMany
     {
         return $this->hasMany(VoucherItem::class)->orderBy('sort_order');
+    }
+
+    public function remarks(): HasMany
+    {
+        return $this->hasMany(VoucherRemark::class)
+            ->orderBy('sort_order')
+            ->orderBy('id');
     }
 
     public function revisions(): HasMany

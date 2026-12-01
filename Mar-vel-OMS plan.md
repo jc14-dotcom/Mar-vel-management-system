@@ -1,8 +1,8 @@
 # Mar-vel OMS Phase 1 Implementation Plan
 
-**Status:** Approved architecture; application implementation is in progress.
+**Status:** Approved plan; implementation is in progress. This document distinguishes implemented work from work that still needs implementation or acceptance evidence.
 **Audience:** Agentic coding agents implementing Phase 1.
-**Source of truth:** [Mar-vel OMS Ph1 Architecture.md](Mar-vel%20OMS%20Ph1%20Architecture.md), this plan, and the voucher sample `voucher.jpg`.
+**Source of truth:** [Mar-vel OMS Ph1 Architecture.md](Mar-vel%20OMS%20Ph1%20Architecture.md), this plan, and the reference voucher images in `docs/reference/vouchers/`. Use `IMG_20261127_102616_639.jpg` as the primary print-layout reference.
 
 ## How to Use This Plan
 
@@ -11,6 +11,24 @@
 3. Keep database and UI contracts aligned. Update this plan and the architecture document when the user approves a material decision change.
 4. If a missing decision affects money, numbering, authorization, audit history, or printed records, stop and ask the user. For minor implementation details, use the defaults in this plan and report the choice.
 5. Do not claim an acceptance check passed unless it was actually run and its output was inspected. Record checks that could not be run.
+
+## Implementation Progress Snapshot — 2026-11-30
+
+The application and Git repository already exist. “Implemented” below means code is present; it does not mean every exit check has passed.
+
+| Stage | Current status | Remaining work or evidence |
+|---|---|---|
+| 0 — Foundation | Laravel application and repository are established; the current frontend build passed. | Verify a clean local setup, migrations, secrets handling, and login. The build result does not replace a fresh-setup check. |
+| 1 — Accounts and RBAC | Authentication, account, and permission implementation is present. | Resolve or confirm the intended behavior for the failing temporary-password redirect test; complete the permission-matrix checks. |
+| 2 — Projects and settings | Project autocomplete, explicit project-add selection, and the approved project/scope editor layout are implemented. | Verify project rename/merge history behavior and print-template settings against their exit checks. |
+| 3 — Voucher rules | Voucher create/edit, server-side business rules, fixed wording for new vouchers, and printed-name snapshots are implemented. | Re-run the complete business-rule checks, including parallel numbering, backdating, totals, and legacy category preservation. |
+| 4 — Audit and lifecycle | Audit, revision, cancellation, and edit-conflict code is present. | Verify stale-edit rejection, complete revision history, retained cancellation gaps, and authorization through the stage exit checks. |
+| 5 — Screens and realtime | Inertia/Vue voucher screens and realtime integration are present. | Verify the two-session update, private-channel authorization, and socket-disconnect/reconnect acceptance cases. |
+| 6 — Print and PDF | PDF generation and focused print regression tests are present. | Inspect representative PDFs at actual print size, including two-up, overflow, footer, and signature cases. This visual check has not been completed. |
+| 7 — Search and Excel export | Not implemented or evidenced in the current code review. | Implement filters and the protected `.xlsx` export, then inspect workbook values, types, and formula-injection handling. |
+| 8 — Deployment, backups, and pilot | Not implemented or evidenced in the current code review. | Confirm the LAN setup, Windows service supervision, separate backup destination, restore test, and pilot. |
+
+**Latest verification recorded:** `VoucherDocumentViewTest.php` passed (8 tests, 22 assertions), including checks for rendered DejaVu Sans Bold and 10 pt detail values. A fresh PDF's text extraction confirmed the expected voucher content, but the integrated browser displayed a blank preview, so actual-size visual comparison remains outstanding. `VoucherPrintingTest.php` could not initialize because PDO SQLite is unavailable; the full suite reported 140 tests, 11 passed, and 129 errors, all caused by the same missing driver. Re-run checks after enabling `pdo_sqlite`.
 
 ## Fixed Phase 1 Decisions
 
@@ -21,9 +39,12 @@
 - Assign `DV-YYYY-####` when the voucher is first saved, based on the system entry year. Backdating the voucher date must not change its number. Never reuse a cancelled number.
 - Keep the voucher date separate from system creation, update, print, and audit timestamps.
 - `Prepared By` starts with the logged-in account name but is editable. Store the actual creator account independently and immutably.
-- One voucher has one project/scope/category combination. Project is searchable and registered; a typed unknown project is added to the shared list. Scope and category are separate free-text fields with no category catalog.
-- Particulars are free-text rows with amounts. A row can be an expense or a deduction. Users enter deductions as positive amounts; the server subtracts them when calculating the total.
-- Signature lines remain on paper. The app does not capture digital approvals or track whether paper signatures were returned.
+- Each voucher has a project and free-text scope; the optional category field remains separate in storage for legacy/history and future exports. Project is searchable. An unknown typed name is added only after the user selects the explicit Add option. The editor and newly generated printouts omit category.
+- Preserve the approved office-form layout while using available screen width. In the editor, align field labels and underline rules on the same row; show Paid To and the full date without overlap or clipping. Show the date as a full month-name date, for example `November 30, 2026`, without changing the stored date.
+- Put Project and Scope of Work on one row separated by a dash, with separate underlined values. Use the exact scope placeholder `scope of work`.
+- Particulars are free-text expense, deduction, or amount-free heading rows. Expense and deduction rows require positive decimal amounts; headings require a description and have no amount. Only expense and deduction amounts contribute to the server-calculated total, and every voucher must contain at least one monetary row. Store ordered black/red remarks separately with their author and creation time; color is presentation only, not an approval or workflow state.
+- Signature lines remain on paper. Prepared By remains editable printed text; Recommended By, Noted By, Checked By, Approved By, and Received By are nullable free-text printed-name snapshots suggested from active employees, not account IDs. The app does not capture digital approvals or track whether paper signatures were returned.
+- Vouchers do not offer a per-voucher Full/Partial choice. New vouchers store the approved fixed `full/partial` marker, while edits preserve legacy payment-type values. Printed wording is always literal lowercase `full/partial`, regardless of stored legacy data.
 - A post-print edit requires a reason, creates a new revision for fresh signatures, and supersedes the previous print. A cancelled voucher remains in the database with its number and reason.
 - Phase 1 has no PR/PO fields, receipt uploads, or supporting-file attachments.
 - Export a generic `.xlsx` with one row per particular. Printing provides PDF preview/download and a Print action using the same generated output.
@@ -31,12 +52,12 @@
 
 ## Stage 0 — Repository and Local Development Foundation
 
-**Goal:** Establish a reproducible baseline before application features are added.
+**Goal:** Establish a reproducible baseline for the existing application and future changes.
 
 **Tasks:**
 
-- Confirm the workspace and preserve the architecture document, implementation plan, and voucher sample. The workspace currently has no application code or Git repository; initialize source control without deleting or replacing these files.
-- Create the Laravel application with the current compatible Laravel 13, PHP 8.3 or later, Vue 3, TypeScript, and Inertia starter. Keep the frontend and backend in one deployable application.
+- Preserve the existing Laravel application, Git history, architecture document, implementation plan, and voucher reference images. Do not reinitialize or overwrite the existing repository.
+- Maintain the current Laravel 13 application with PHP 8.5, Vue 3, TypeScript, and Inertia. Keep the frontend and backend in one deployable application; do not scaffold a second app.
 - Configure a supported MySQL release and a local development connection. Keep real credentials in ignored environment files and provide only safe example values in `.env.example`.
 - Configure the database-backed queue for the small LAN deployment. Do not add Redis, Docker, cloud services, or a separate API unless a later approved requirement needs them.
 - Establish a small feature-oriented structure using Laravel conventions; add only dependencies needed for an approved feature.
@@ -45,7 +66,7 @@
 
 - A fresh local setup can install dependencies, run migrations, build frontend assets, and serve the login screen.
 - No real secrets are tracked. The application has no public registration route.
-- The repository baseline includes the two project guidance documents and preserves the sample voucher.
+- The repository retains both project guidance documents and the reference voucher images.
 
 ## Stage 1 — Accounts, Authentication, and RBAC
 
@@ -73,16 +94,16 @@
 **Tasks:**
 
 - Create a searchable project master. Normalize whitespace and case for duplicate checks; display existing matches while an employee types.
-- When the typed name is not an exact existing match, create it as a shared project immediately. Do not silently merge similar names.
+- When the typed name is not an exact existing match, offer an explicit Add option and create the shared project only when the user selects it. Do not create a project from partial typing or silently merge similar names.
 - Allow the Super Admin to rename or merge duplicate project records. Preserve the project name recorded on existing vouchers so maintenance does not rewrite historical documents.
-- Store voucher scope and expense category as separate free-text header values. Do not build a category management table.
-- Add configurable print-template settings for company name, form number `MCS-OP-ACC-01F3`, effective date, template revision, and the notices shown in `voucher.jpg`.
+- Store voucher scope and optional expense category as separate header values. Do not build a category management table. The editor and newly generated print documents collect/display scope only; preserve existing category values in storage and future exports.
+- Add configurable print-template settings for company name, form number `MCS-OP-ACC-01F3`, effective date, template revision, and the notices shown in the reference voucher images.
 
 **Exit checks:**
 
-- A newly typed project is available to other users and to later searches.
+- A newly added project is available to other users and later searches only after the user selects the explicit Add option.
 - Admin rename/merge actions are permission-protected and audited; old vouchers retain their recorded project display.
-- Scope and category can be entered independently without requiring a catalog.
+- Scope remains free text; category remains a separate stored value without a managed catalog and is not collected by the current editor.
 
 ## Stage 3 — Voucher Data and Business Rules
 
@@ -90,18 +111,19 @@
 
 **Tasks:**
 
-- Add `vouchers` and `voucher_items`. A voucher stores its unique number, actual voucher date, payee, project reference and name snapshot, scope, category, Full/Partial payment choice, creator, Prepared By display name, status, and timestamps.
-- Add voucher items with description, decimal amount, line type (`expense` or `deduction`), and display order. Do not add quantity/unit/rate fields in Phase 1.
-- Calculate totals on the server using decimal arithmetic: sum expenses minus sum deductions. Treat submitted browser totals as display-only and recalculate before saving and printing.
+- Add `vouchers` and `voucher_items`. A voucher stores its unique number, actual voucher date, payee, project reference and name snapshot, scope, category, the approved fixed `full/partial` marker for new records, creator, Prepared By display name, five nullable free-text printed-name snapshots (Recommended By, Noted By, Checked By, Approved By, and Received By), status, and timestamps. Do not offer a per-voucher Full/Partial choice; preserve existing legacy payment-type values when editing.
+- Add voucher items with description, nullable decimal amount, line type (`expense`, `deduction`, or `heading`), and display order. Expense and deduction rows require positive amounts; headings have no amount. Do not add quantity/unit/rate fields in Phase 1.
+- Calculate totals on the server using decimal arithmetic: sum expenses minus sum deductions, ignoring headings. Require at least one expense or deduction row. Treat submitted browser totals as display-only and recalculate before saving and printing.
+- Store remarks as ordered records separate from voucher items, with `black`/`red` presentation color and server-assigned author/time. Include them in audit and revision snapshots; never treat their color as workflow status.
 - Add a yearly sequence record and allocate numbers inside a database transaction with a unique constraint. Use the system entry year; format with at least four sequence digits and allow the sequence to grow beyond four digits.
 - Support backdated voucher dates without altering `created_at`, number sequence, or audit timestamps.
-- Require the fields needed to produce a valid voucher: voucher date, payee, project, payment type, and at least one non-empty particular with an amount. Keep scope and category free text; allow empty values only where the sample workflow permits them.
+- Require the fields needed to produce a valid voucher: voucher date, payee, project, payment type, and at least one expense or deduction row with a valid amount. A heading-only voucher is invalid. Keep scope free text; category remains optional, separate in storage, and preserved when omitted by the editor.
 
 **Exit checks:**
 
 - Parallel voucher creation cannot produce duplicate numbers.
 - Backdated vouchers receive the next entry-year number and retain distinct system timestamps.
-- Expense, deduction, and total values are correct to two decimal places and use PHP currency formatting.
+- Expense, deduction, and total values are correct to two decimal places and use PHP currency formatting; headings do not affect totals, and a voucher cannot contain only headings.
 - The voucher can be edited before its first print without losing its creator or activity history.
 
 ## Stage 4 — Audit, Revisions, Cancellation, and Edit Conflicts
@@ -113,7 +135,7 @@
 - Add append-only audit events for voucher creation, edits, cancellation, project maintenance, permission changes, and printing. Record actor, timestamp, action, and field changes; never log passwords or secrets.
 - Add a monotonically increasing record version for optimistic concurrency. Reject a save based on a stale version, show that another user saved first, and reload the current values.
 - Keep a voucher lifecycle such as `draft`, `printed`, `reprint_required`, and `cancelled`. Do not invent a digital `signed` or `approved` state.
-- Require a reason for post-print edits and cancellations. Preserve a complete snapshot for each printed revision, identify prior prints as superseded after a new revision is printed, and retain each generated unsigned PDF in protected local storage.
+- Require a reason for post-print edits and cancellations. Preserve a complete snapshot for each printed revision, including all five nullable printed-name values, identify prior prints as superseded after a new revision is printed, and retain each generated unsigned PDF in protected local storage.
 - Do not hard-delete vouchers, revisions, or audit events. Never recycle cancelled voucher numbers.
 
 **Exit checks:**
@@ -129,7 +151,11 @@
 
 **Tasks:**
 
-- Build Inertia/Vue pages for the voucher list, search/filter, create/edit form, activity history, project autocomplete, and permission-controlled actions.
+- Build Inertia/Vue pages for the voucher list, search/filter, create/edit form, activity history, project autocomplete, and permission-controlled actions. Keep the editor wide enough to use available screen space while preserving the office form's print layout.
+- Align field labels and underline rules horizontally. Keep Paid To and the non-wrapping full month-name date visible together. Place Project and Scope of Work on one row, separated by a dash, with independent underlines and the exact `scope of work` placeholder. Do not render or submit the expense category.
+- Let users explicitly choose an expense, deduction, or description-only heading row. Keep heading amounts empty and omit them from the total preview; require amounts for expenses/deductions and prevent saving a voucher that has no monetary row.
+- Allow ordered remark rows beneath particulars and before the total, each with text and a black/red presentation-color choice. Do not expose remark author/time as editable fields; omitted remarks preserve the current list and a submitted list synchronizes it (`[]` clears it).
+- Use searchable employee suggestions for the five optional signatory fields while allowing arbitrary free-text names without creating or requiring employee accounts. Keep the entered names as printed-name snapshots, separate from audit actor identity.
 - Use Laravel validation and authorization for all writes. The browser may calculate a preview, but only the server decides saved totals and permissions.
 - Broadcast voucher/project change events through Reverb and Echo after the database transaction commits. Use authenticated private channels and send only the identifiers and version needed to refresh the screen.
 - On a relevant event, refresh the affected Inertia data. Show connection state; after a WebSocket reconnect, fetch current data because the database is authoritative.
@@ -137,6 +163,9 @@
 
 **Exit checks:**
 
+- At the agreed desktop viewport, the authenticated editor uses the available width; inline labels/rules, Paid To/date, the Project/Scope row, and category omission match the approved layout.
+- The date is visibly formatted as a full month-name date, and the five employee-suggested signatory fields still accept arbitrary free-text names without creating employee accounts.
+- Headings and remarks can be entered in order; an empty submitted remark list clears current remarks while an omitted list preserves them, and client input cannot set remark authorship or timestamps.
 - Two browser sessions see newly created and updated vouchers without manual full-page refresh under normal LAN operation.
 - Unauthorized users cannot subscribe to protected channels or receive voucher data.
 - If Reverb disconnects, saving and viewing still work through the application; clients refresh after reconnection.
@@ -147,8 +176,10 @@
 
 **Tasks:**
 
-- Implement one print template based on `voucher.jpg`, including Paid To, Cost Center/Project, Scope of Work, Date, Particulars, Amount, Total, payment receipt wording, signature lines, form number, effective date, template revision, and footer notices.
-- Display the project, scope, and category together while retaining separate values in storage. Keep voucher revision distinct from form-template revision.
+- Implement one print template based on the reference voucher images, including Paid To, Cost Center/Project, Scope of Work, Date, Particulars, Amount, Total, payment receipt wording, signature lines, form number, effective date, template revision, and footer notices.
+- Always print the literal lowercase wording `full/partial`, independent of the stored payment-type value. Print the five optional signatory names in their matching signature cells; keep all user-provided values escaped.
+- Render amount-free headings without an amount, then render ordered black/red remarks in the particulars column before the total. Read remarks from the immutable voucher revision snapshot; preserve earlier snapshots and generated PDFs after edits.
+- Display the project and scope together on one row, separated by a dash; retain category separately in storage and omit it from the editor and newly generated printouts. Show dates with the full month name. Center and uppercase the printed names without changing stored names. Keep voucher revision distinct from form-template revision.
 - Generate PDF output with the selected PHP Dompdf wrapper and store each generated unsigned PDF privately by voucher revision. The Print action should print the same generated PDF used for preview/download.
 - Lay out two half-Letter vouchers vertically on one Letter-sized short-bond sheet when both fit, with a cut guide. If a voucher needs more than half a sheet, allocate it a full sheet and start the next voucher on a fresh sheet.
 - Continue very long vouchers onto full short-bond sheets, repeat the voucher number, and keep the total and signature block together on the final sheet. Preserve readable type; do not shrink text to force-fit.
@@ -156,7 +187,10 @@
 **Exit checks:**
 
 - Render and inspect single, two-up, deduction, long-description, and multi-page cases at actual print size.
-- Compare spacing, footer, labels, borders, amount alignment, and signature blocks against the sample.
+- Verify headings never display an amount, remarks retain order/color and escape user text, and remark content participates in half-sheet fit and overflow without separating the total/signatures.
+- Compare spacing, footer, labels, borders, amount alignment, and signature blocks against the reference images. Confirm the full date is not clipped beside Paid To, field labels align with their rules, and the Project/Scope row follows the approved layout.
+- Confirm each nullable optional printed name appears in its matching cell, and legacy payment-type values still produce the fixed `full/partial` wording.
+- Confirm generated printouts center and uppercase printed names and omit expense category while retaining existing category values in storage and future exports.
 - Confirm the PDF preview and Print action produce the same layout and that totals/signatures are not split incorrectly.
 
 ## Stage 7 — Search and Excel Export
@@ -204,8 +238,9 @@ Keep later work outside Phase 1 unless separately approved. Candidate modules in
 - Accounts, permissions, account deactivation, and private-channel authorization behave as defined.
 - Backdated date, entry timestamp, yearly numbering, cancellation, and revision history remain distinct and auditable.
 - Parallel creation is safe; stale same-voucher edits are rejected without data loss.
-- Scope/category free text, project auto-add/merge, expense rows, deduction rows, and server-calculated totals are correct.
+- Scope free text, explicit project-add/merge, expense rows, deduction rows, amount-free headings, ordered black/red remarks, and server-calculated totals are correct. A voucher must contain a monetary row; headings and remarks are not monetary entries. Existing category values remain stored and available to future exports but are not collected or shown in the editor or new printouts.
 - Print and PDF match the sample, two-up sheets cut cleanly, long vouchers continue readably, and only the final page carries the complete total/signature block.
+- New vouchers use the fixed `full/partial` marker, legacy values are preserved on edit, printed wording is fixed, and nullable printed-name snapshots appear in their matching cells without becoming account identities or digital approvals.
 - `.xlsx` export reflects the same values as the saved voucher and does not evaluate user text as formulas.
 - Realtime failure does not corrupt or block persisted voucher data.
 - Restore from the production backup destination succeeds.

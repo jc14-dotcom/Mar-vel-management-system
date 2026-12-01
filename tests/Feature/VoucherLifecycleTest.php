@@ -35,6 +35,11 @@ class VoucherLifecycleTest extends TestCase
             'payment_type' => 'partial',
             'created_by' => $actor->id,
             'prepared_by' => 'Ada Employee',
+            'recommended_by' => null,
+            'noted_by' => null,
+            'checked_by' => null,
+            'approved_by' => null,
+            'received_by' => null,
             'total_amount' => '74.50',
             'status' => 'draft',
         ]);
@@ -57,11 +62,17 @@ class VoucherLifecycleTest extends TestCase
             'payment_type' => 'partial',
             'created_by' => $actor->id,
             'prepared_by' => 'Ada Employee',
+            'recommended_by' => null,
+            'noted_by' => null,
+            'checked_by' => null,
+            'approved_by' => null,
+            'received_by' => null,
             'total_amount' => '74.50',
             'items' => [
                 ['description' => 'Light fixtures', 'amount' => '100.00', 'line_type' => 'expense', 'sort_order' => 0],
                 ['description' => 'Returned parts', 'amount' => '25.50', 'line_type' => 'deduction', 'sort_order' => 1],
             ],
+            'remarks' => [],
         ], $revision->snapshot);
         $this->assertNotNull($revision->printed_at);
         $this->assertDatabaseHas('vouchers', [
@@ -74,6 +85,46 @@ class VoucherLifecycleTest extends TestCase
         $this->assertSame($actor->id, $auditEvent->actor_id);
         $this->assertSame('voucher.printed', $auditEvent->action);
         $this->assertSame(1, $auditEvent->metadata['after']['revision_number']);
+    }
+
+    public function test_first_print_snapshots_ordered_remarks_with_server_authorship(): void
+    {
+        $this->travelTo('2026-12-01 10:11:12');
+        $actor = $this->employee();
+        $project = Project::factory()->create(['name' => 'West Wing']);
+        $voucher = Voucher::factory()->create([
+            'project_id' => $project->id,
+            'created_by' => $actor->id,
+            'prepared_by' => $actor->name,
+            'status' => 'draft',
+            'record_version' => 1,
+        ]);
+        $voucher->items()->create([
+            'description' => 'Light fixtures',
+            'amount' => '100.00',
+            'line_type' => 'expense',
+            'sort_order' => 0,
+        ]);
+
+        $this->actingAs($actor)
+            ->patch("/vouchers/{$voucher->id}", $this->editPayload($project, 1, [
+                'remarks' => [
+                    ['text' => 'Check the first item', 'color' => 'black'],
+                    ['text' => 'Urgent delivery', 'color' => 'red'],
+                ],
+            ]))
+            ->assertRedirect('/vouchers');
+
+        $revision = app(RecordVoucherPrintAction::class)->handle($actor, $voucher->fresh());
+
+        $this->assertArrayHasKey('remarks', $revision->snapshot);
+        $this->assertSame(
+            [
+                ['text' => 'Check the first item', 'color' => 'black', 'sort_order' => 0, 'created_by' => $actor->id, 'created_at' => '2026-12-01T10:11:12.000000Z'],
+                ['text' => 'Urgent delivery', 'color' => 'red', 'sort_order' => 1, 'created_by' => $actor->id, 'created_at' => '2026-12-01T10:11:12.000000Z'],
+            ],
+            $revision->snapshot['remarks'],
+        );
     }
 
     public function test_reprint_marks_pending_revision_printed_and_supersedes_previous(): void
@@ -167,11 +218,15 @@ class VoucherLifecycleTest extends TestCase
     {
         $actor = $this->employee();
         ['project' => $project, 'voucher' => $voucher, 'revision' => $previousRevision] = $this->createPrintedVoucher($actor);
+        $previousRevision->update(['generated_pdf_path' => 'vouchers/prints/original.pdf']);
 
         $this->actingAs($actor)
             ->patch("/vouchers/{$voucher->id}", $this->editPayload($project, $voucher->record_version, [
                 'reason' => 'Corrected payee',
                 'payee' => 'Updated Supplies',
+                'remarks' => [
+                    ['text' => 'Confirm delivery date', 'color' => 'red'],
+                ],
                 'items' => [
                     ['description' => 'Replacement parts', 'amount' => '60.00', 'line_type' => 'expense'],
                 ],
@@ -189,10 +244,13 @@ class VoucherLifecycleTest extends TestCase
         $this->assertSame(2, $pendingRevision->revision_number);
         $this->assertSame('Corrected payee', $pendingRevision->reason);
         $this->assertSame('Updated Supplies', $pendingRevision->snapshot['payee']);
+        $this->assertArrayHasKey('remarks', $pendingRevision->snapshot);
+        $this->assertSame('Confirm delivery date', $pendingRevision->snapshot['remarks'][0]['text']);
         $this->assertSame([
             ['description' => 'Replacement parts', 'amount' => '60.00', 'line_type' => 'expense', 'sort_order' => 0],
         ], $pendingRevision->snapshot['items']);
         $this->assertSame(['payee' => 'Northwind Supplies'], $previousRevision->fresh()->snapshot);
+        $this->assertSame('vouchers/prints/original.pdf', $previousRevision->fresh()->generated_pdf_path);
         $this->assertNull($previousRevision->fresh()->superseded_at);
 
         $auditEvent = $voucher->auditEvents()->latest('id')->firstOrFail();

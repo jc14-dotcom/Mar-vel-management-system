@@ -1,0 +1,85 @@
+<h2>Project and scope row · v3</h2>
+<p class="subtitle">The project remains a searchable combo box; the second underlined field has the requested “Scope of work” placeholder.</p>
+
+<style>
+    .project-scope-preview {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr);
+        align-items: baseline;
+        gap: 12px;
+        padding: 22px;
+        border: 1px solid #d5e2d8;
+        border-radius: 12px;
+        background: #fff;
+        color: #16201d;
+        font: 14px/1.45 Arial, sans-serif;
+    }
+
+    .project-scope-preview input {
+        width: 100%;
+        min-width: 0;
+        padding: 7px 4px 6px;
+        border: 0;
+        border-bottom: 1px solid #292d2a;
+        border-radius: 0;
+        background: transparent;
+        color: #16201d;
+        font: inherit;
+    }
+
+    .project-scope-preview input::placeholder {
+        color: #7b8580;
+        opacity: 1;
+    }
+
+    .project-scope-preview .project-input {
+        border: 1px solid #b8c8bc;
+        border-radius: 6px;
+        padding: 9px 10px;
+    }
+
+    .project-scope-preview .dash {
+        color: #63716c;
+        font-weight: 700;
+    }
+
+    .project-scope-preview .field-label {
+        grid-column: 1 / -1;
+        margin-bottom: 2px;
+        font-weight: 700;
+    }
+
+    .project-scope-preview .menu {
+        grid-column: 1 / -1;
+        padding: 10px 12px;
+        border: 1px solid #d5e2d8;
+        border-radius: 8px;
+        background: #f5f7f3;
+        color: #63716c;
+        font-size: 12px;
+    }
+
+    .project-scope-preview .menu strong {
+        color: #16483d;
+    }
+
+    @media (max-width: 640px) {
+        .project-scope-preview {
+            grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+            padding: 14px;
+        }
+
+        .project-scope-preview .field-label,
+        .project-scope-preview .menu {
+            grid-column: 1 / -1;
+        }
+    }
+</style>
+
+<div class="project-scope-preview">
+    <span class="field-label">Cost Center/Project (Scope of Work)</span>
+    <input class="project-input" value="North Wing" aria-label="Cost Center or Project">
+    <span class="dash" aria-hidden="true">-</span>
+    <input placeholder="Scope of work" aria-label="Scope of work">
+    <div class="menu"><strong>Project suggestions</strong> appear under the first field as the user types. The second field stays beside it on the same row.</div>
+</div>
