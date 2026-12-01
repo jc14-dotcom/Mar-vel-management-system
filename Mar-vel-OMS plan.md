@@ -24,11 +24,11 @@ The application and Git repository already exist. “Implemented” below means 
 | 3 — Voucher rules | Voucher create/edit, server-side business rules, fixed wording for new vouchers, and printed-name snapshots are implemented. | Re-run the complete business-rule checks, including parallel numbering, backdating, totals, and legacy category preservation. |
 | 4 — Audit and lifecycle | Audit, revision, cancellation, and edit-conflict code is present. | Verify stale-edit rejection, complete revision history, retained cancellation gaps, and authorization through the stage exit checks. |
 | 5 — Screens and realtime | Inertia/Vue voucher screens and realtime integration are present. | Verify the two-session update, private-channel authorization, and socket-disconnect/reconnect acceptance cases. |
-| 6 — Print and PDF | PDF generation and focused print regression tests are present. | Inspect representative PDFs at actual print size, including two-up, overflow, footer, and signature cases. This visual check has not been completed. |
+| 6 — Print and PDF | The eight-row half-sheet fit, signatory consistency, and half-sheet remark placement fixes are implemented. Focused print tests pass; Dompdf verifies remark text ends within 4 pt of the particulars-cell bottom. | Complete remaining Stage 6 checks for deductions, long descriptions, multi-page continuation, and other print acceptance cases before marking the stage complete. |
 | 7 — Search and Excel export | Not implemented or evidenced in the current code review. | Implement filters and the protected `.xlsx` export, then inspect workbook values, types, and formula-injection handling. |
 | 8 — Deployment, backups, and pilot | Not implemented or evidenced in the current code review. | Confirm the LAN setup, Windows service supervision, separate backup destination, restore test, and pilot. |
 
-**Latest verification recorded:** `VoucherDocumentViewTest.php` passed (8 tests, 22 assertions), including checks for rendered DejaVu Sans Bold and 10 pt detail values. A fresh PDF's text extraction confirmed the expected voucher content, but the integrated browser displayed a blank preview, so actual-size visual comparison remains outstanding. `VoucherPrintingTest.php` could not initialize because PDO SQLite is unavailable; the full suite reported 140 tests, 11 passed, and 129 errors, all caused by the same missing driver. Re-run checks after enabling `pdo_sqlite`.
+**Latest verification recorded:** `VoucherDocumentViewTest.php` and `VoucherPrintingTest.php` passed (28 tests, 102 assertions) with the existing PDO SQLite extensions enabled for the test processes. Dompdf confirms half-sheet remark text ends within 4 pt of the particulars-cell bottom; existing checks cover the half-sheet, two-up, overflow, and signatory layouts. The full suite reported 170 tests, 169 passed, and one unrelated failure: `StageOneAccessTest::test_new_accounts_are_required_to_change_their_temporary_password` expects a `/profile` redirect but receives `/dashboard`. Other Stage 6 scenarios remain outstanding.
 
 ## Fixed Phase 1 Decisions
 
@@ -187,7 +187,7 @@ The application and Git repository already exist. “Implemented” below means 
 **Exit checks:**
 
 - Render and inspect single, two-up, deduction, long-description, and multi-page cases at actual print size.
-- Verify headings never display an amount, remarks retain order/color and escape user text, and remark content participates in half-sheet fit and overflow without separating the total/signatures.
+- Verify headings never display an amount, remarks retain order/color and escape user text, half-sheet remarks sit at the bottom of the particulars area, and remark content participates in half-sheet fit and overflow without separating the total/signatures.
 - Compare spacing, footer, labels, borders, amount alignment, and signature blocks against the reference images. Confirm the full date is not clipped beside Paid To, field labels align with their rules, and the Project/Scope row follows the approved layout.
 - Confirm each nullable optional printed name appears in its matching cell, and legacy payment-type values still produce the fixed `full/partial` wording.
 - Confirm generated printouts center and uppercase printed names and omit expense category while retaining existing category values in storage and future exports.

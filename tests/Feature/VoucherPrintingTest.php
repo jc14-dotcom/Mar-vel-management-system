@@ -81,6 +81,46 @@ class VoucherPrintingTest extends TestCase
         $this->assertSame('full', $printedSheets[0]['type']);
     }
 
+    public function test_eight_short_particulars_use_a_half_sheet(): void
+    {
+        Storage::fake('local');
+        $employee = $this->employeeWithPrintPermission();
+        $voucher = Voucher::factory()->create([
+            'payee' => 'Office supplies',
+            'project_name_snapshot' => 'Office',
+            'scope_of_work' => 'Supplies',
+        ]);
+
+        foreach (range(0, 7) as $sortOrder) {
+            $voucher->items()->create([
+                'description' => 'Office supplies item '.($sortOrder + 1),
+                'amount' => '42.00',
+                'line_type' => 'expense',
+                'sort_order' => $sortOrder,
+            ]);
+        }
+
+        $pdf = \Mockery::mock(\Barryvdh\DomPDF\PDF::class);
+        $pdf->shouldReceive('setPaper')->once()->with('letter', 'portrait')->andReturnSelf();
+        $pdf->shouldReceive('output')->once()->andReturn('%PDF-1.4 test');
+        $printedSheets = [];
+
+        Pdf::shouldReceive('loadView')
+            ->once()
+            ->withArgs(function (string $viewName, array $viewData) use (&$printedSheets): bool {
+                $printedSheets = $viewData['sheets'];
+
+                return $viewName === 'vouchers.print';
+            })
+            ->andReturn($pdf);
+
+        $this->actingAs($employee)
+            ->post(route('vouchers.print.store'), ['voucher_ids' => [$voucher->id]])
+            ->assertOk();
+
+        $this->assertSame('half', $printedSheets[0]['type']);
+    }
+
     public function test_full_sheet_voucher_pdf_uses_one_page(): void
     {
         $pdf = Pdf::loadView('vouchers.print', [
@@ -347,7 +387,7 @@ class VoucherPrintingTest extends TestCase
             '<colgroup><col style="width: 80%"><col style="width: 20%"></colgroup>',
             $html,
         );
-        $this->assertSame(2, preg_match_all('/<td\s+[^>]*style="height: 122pt"/', $html));
+        $this->assertSame(2, preg_match_all('/<td\s+[^>]*style="height: 108pt"/', $html));
     }
 
     public function test_eight_particulars_share_the_default_half_sheet_table_height(): void
@@ -381,7 +421,7 @@ class VoucherPrintingTest extends TestCase
             ],
         ])->render();
 
-        $this->assertSame(16, preg_match_all('/<td\s+[^>]*style="height: 10pt"/', $html));
+        $this->assertSame(16, preg_match_all('/<td\s+[^>]*style="height: 11.75pt"/', $html));
     }
 
     public function test_printed_payment_wording_is_fixed_for_legacy_payment_values(): void
@@ -449,7 +489,7 @@ class VoucherPrintingTest extends TestCase
         ])->render();
 
         foreach ([
-            '<td><div class="signature-name signature-name--prepared">Prepared By</div><div class="signature-label">PREPARED BY:</div></td>',
+            '<td><div class="signature-name">Prepared By</div><div class="signature-label">PREPARED BY:</div></td>',
             '<td><div class="signature-name">Recommended &lt;Manager&gt;</div><div class="signature-label">RECOMMENDED BY:</div></td>',
             '<td><div class="signature-name">Noted &lt;Manager&gt;</div><div class="signature-label">NOTED BY:</div></td>',
             '<td><div class="signature-name">Checked &lt;Manager&gt;</div><div class="signature-label">CHECKED BY:</div></td>',

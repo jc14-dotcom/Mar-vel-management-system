@@ -136,7 +136,7 @@ class PrintVouchersAction
             $lines += $rowLines;
         }
 
-        $particularRowHeight = (128 / max(count($particularRowLines), 1)) - 6;
+        $particularRowHeight = (110 / max(count($particularRowLines), 1)) - 2;
         $maximumLinesPerRow = (int) floor($particularRowHeight / 11.5);
 
         foreach ($particularRowLines as $rowLines) {

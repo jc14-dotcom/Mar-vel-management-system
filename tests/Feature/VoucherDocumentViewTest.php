@@ -94,18 +94,136 @@ class VoucherDocumentViewTest extends TestCase
         $cells = $xpath->query('//table[contains(@class, "particulars")]/tbody/tr/td');
 
         $this->assertSame(
-            ['height: 58pt', 'height: 58pt', 'height: 58pt', 'height: 58pt'],
+            ['height: 53pt', 'height: 53pt', 'height: 53pt', 'height: 53pt'],
             array_map(fn ($cell): string => $cell->getAttribute('style'), iterator_to_array($cells)),
         );
     }
 
-    public function test_prepared_by_name_uses_its_compact_signature_class(): void
+    public function test_half_sheet_remarks_render_at_the_bottom_of_their_particulars_cell(): void
     {
-        $xpath = $this->renderVoucherDocument();
-        $preparedByName = $xpath->query('//table[contains(@class, "signatures")]//div[contains(@class, "signature-name--prepared")]');
+        $document = $this->voucherDocument();
+        $document['remarks'] = [
+            ['text' => 'Gcash # 0930-6245-335', 'color' => 'red'],
+        ];
+        $pdf = Pdf::loadView('vouchers.print', [
+            'sheets' => [[
+                'type' => 'half',
+                'documents' => [$document],
+            ]],
+            'settings' => $this->printSettings(),
+        ])->setPaper('letter', 'portrait');
+        $remarkCellBottom = null;
+        $remarkTextBottom = null;
 
-        $this->assertSame(1, $preparedByName->length);
-        $this->assertSame('Prepared By', trim($preparedByName->item(0)->textContent));
+        $pdf->getDomPDF()->setCallbacks([[
+            'event' => 'begin_frame',
+            'f' => function (Frame $frame) use (&$remarkCellBottom, &$remarkTextBottom): void {
+                $node = $frame->get_node();
+                if ($node instanceof \DOMText && $node->parentNode instanceof \DOMElement) {
+                    if (str_contains($node->parentNode->getAttribute('class'), 'remark-text--red')) {
+                        $box = $frame->get_border_box();
+                        $remarkTextBottom = $box['y'] + $box['h'];
+                    }
+
+                    return;
+                }
+
+                if (! $node instanceof \DOMElement) {
+                    return;
+                }
+
+                if (
+                    $node->tagName === 'td'
+                    && $node->parentNode instanceof \DOMElement
+                    && str_contains($node->parentNode->getAttribute('class'), 'remark-row')
+                ) {
+                    $box = $frame->get_border_box();
+                    $remarkCellBottom = $box['y'] + $box['h'];
+                }
+            },
+        ]]);
+        $pdf->output();
+
+        $this->assertNotNull($remarkCellBottom);
+        $this->assertNotNull($remarkTextBottom);
+        $this->assertLessThanOrEqual(
+            4.0,
+            $remarkCellBottom - $remarkTextBottom,
+            "Remark text should finish within 4 pt of its particulars cell's bottom edge.",
+        );
+    }
+
+    public function test_all_signatory_names_match_prepared_by_style_on_half_and_full_sheets(): void
+    {
+        $document = $this->voucherDocument();
+        $document['recommended_by'] = 'Recommended By';
+        $document['noted_by'] = 'Noted By';
+        $document['checked_by'] = 'Checked By';
+        $document['approved_by'] = 'Approved By';
+        $document['received_by'] = 'Received By';
+
+        foreach (['half', 'full'] as $size) {
+            $signatureStyles = array_values(array_filter(
+                $this->renderPdfTextStyles($size, $document),
+                fn (array $style): bool => str_contains($style['class'], 'signature-name'),
+            ));
+
+            $this->assertSame(
+                array_fill(0, 6, [
+                    'font_size' => 11.0,
+                    'padding_top' => 1.0,
+                    'min_height' => 13.0,
+                ]),
+                array_map(fn (array $style): array => [
+                    'font_size' => $style['size'],
+                    'padding_top' => $style['padding_top'],
+                    'min_height' => $style['min_height'],
+                ], $signatureStyles),
+                "Every {$size}-sheet signatory should use the Prepared By name style.",
+            );
+        }
+    }
+
+    public function test_signatory_row_spacing_matches_system_preview_on_half_and_full_sheets(): void
+    {
+        $document = $this->voucherDocument();
+        $document['recommended_by'] = 'Recommended By';
+        $document['noted_by'] = 'Noted By';
+        $document['checked_by'] = 'Checked By';
+        $document['approved_by'] = 'Approved By';
+        $document['received_by'] = 'Received By';
+
+        foreach (['full', 'half'] as $size) {
+            $pdf = Pdf::loadView('vouchers.print', [
+                'sheets' => [[
+                    'type' => $size,
+                    'documents' => [$document],
+                ]],
+                'settings' => $this->printSettings(),
+            ])->setPaper('letter', 'portrait');
+            $signaturePositions = [];
+
+            $pdf->getDomPDF()->setCallbacks([[
+                'event' => 'begin_frame',
+                'f' => function (Frame $frame) use (&$signaturePositions): void {
+                    $node = $frame->get_node();
+                    if (! $node instanceof \DOMElement || ! str_contains($node->getAttribute('class'), 'signature-name')) {
+                        return;
+                    }
+
+                    $signaturePositions[] = $frame->get_position('y');
+                },
+            ]]);
+            $pdf->output();
+
+            $this->assertCount(6, $signaturePositions);
+            $this->assertEqualsWithDelta(
+                46.2,
+                $signaturePositions[3] - $signaturePositions[0],
+                1.0,
+                "The {$size}-sheet signatory rows should use the system-preview spacing.",
+            );
+        }
     }
 
     public function test_printed_field_values_and_signature_names_use_dejavu_sans(): void
@@ -134,6 +252,16 @@ class VoucherDocumentViewTest extends TestCase
 
         $this->assertMatchesRegularExpression(
             '/\.details\s+\.detail-field--payee\s+\.detail-line,\s*\.details\s+\.detail-field--date\s+\.detail-line,\s*\.details\s+\.detail-field--scope\s+\.detail-line\s*\{\s*font-size:\s*10pt;/s',
+            $styles,
+        );
+    }
+
+    public function test_date_value_is_centered_in_the_printed_date_field(): void
+    {
+        $styles = $this->renderPrintStyles();
+
+        $this->assertMatchesRegularExpression(
+            '/\.details\s+\.detail-field--date\s+\.detail-line\s*\{\s*text-align:\s*center;/s',
             $styles,
         );
     }
@@ -206,14 +334,14 @@ class VoucherDocumentViewTest extends TestCase
     }
 
     /**
-     * @return list<array{class: string, text: string, font: string, size: float}>
+     * @return list<array{class: string, text: string, font: string, size: float, padding_top: float|string, min_height: float|string}>
      */
-    private function renderPdfTextStyles(): array
+    private function renderPdfTextStyles(string $size = 'half', ?array $document = null): array
     {
         $pdf = Pdf::loadView('vouchers.print', [
             'sheets' => [[
-                'type' => 'half',
-                'documents' => [$this->voucherDocument()],
+                'type' => $size,
+                'documents' => [$document ?? $this->voucherDocument()],
             ]],
             'settings' => $this->printSettings(),
         ])->setPaper('letter', 'portrait');
@@ -243,6 +371,8 @@ class VoucherDocumentViewTest extends TestCase
                     'text' => $text,
                     'font' => basename($style->font_family),
                     'size' => $style->font_size,
+                    'padding_top' => $style->padding_top,
+                    'min_height' => $style->min_height,
                 ];
             },
         ]]);

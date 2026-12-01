@@ -33,6 +33,7 @@
         .details .detail-field--payee .detail-line,
         .details .detail-field--date .detail-line,
         .details .detail-field--scope .detail-line { font-size: 10pt; }
+        .details .detail-field--date .detail-line { text-align: center; }
         .voucher-half .details { margin-bottom: 1pt; }
         .voucher-half .details > tbody > tr > td { padding: 0 4pt 1pt 0; }
         .detail-line { display: block; min-height: 12pt; border-bottom: 1px solid #303030; font-family: "DejaVu Sans", sans-serif; font-weight: 700; }
@@ -47,6 +48,8 @@
         .particulars tbody { vertical-align: top; }
         .particulars tbody td { padding: 3pt 6pt; vertical-align: top; font-size: 10pt; line-height: 1.15; overflow-wrap: break-word; }
         .particulars tbody td:last-child { border-left: 1px solid #202020; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .voucher-half .particulars tbody td { padding: 1pt 6pt; }
+        .voucher-half .particulars tbody tr.remark-row td { vertical-align: bottom; }
         .remark-text--black { color: #171717; }
         .remark-text--red { color: #b3261e; }
         .voucher-final { page-break-inside: avoid; }
@@ -61,8 +64,8 @@
         .signatures { margin-top: 4pt; table-layout: fixed; page-break-inside: avoid; }
         .signatures td { width: 33.333%; padding: 6pt 8pt 2pt; text-align: center; vertical-align: bottom; }
         .voucher-half .signatures { margin-top: 1pt; }
-        .voucher-half .signatures td { padding: 2pt 8pt 0; }
-        .signature-name { min-height: 16pt; padding-top: 4pt; border-bottom: 1px solid #202020; font-family: "DejaVu Sans", sans-serif; font-size: 9pt; font-weight: 700; line-height: 1; text-align: center; text-transform: uppercase; }
+        .voucher-half .signatures td { padding: 11pt 8pt 5pt; }
+        .signature-name { min-height: 13pt; padding-top: 1pt; border-bottom: 1px solid #202020; font-family: "DejaVu Sans", sans-serif; font-size: 11pt; font-weight: 700; line-height: 1; text-align: center; text-transform: uppercase; }
         .signature-label { margin-top: 2pt; font-size: 7.5pt; font-weight: 700; }
         .form-meta { margin-top: 5pt; border-top: 1px solid #202020; border-bottom: 1px solid #202020; font-size: 7pt; }
         .form-meta td { padding: 3pt 5pt; }
@@ -79,10 +82,7 @@
         .voucher-full .total { margin-top: 2pt; font-size: 12pt; }
         .voucher-full .receipt { margin-top: 12pt; font-size: 9pt; }
         .voucher-full .signatures { margin-top: 20pt; }
-        .voucher-full .signatures td { padding: 12pt 10pt 4pt; }
-        .voucher-full .signature-name { min-height: 25pt; padding-top: 13pt; font-size: 11pt; }
-        .voucher-half .signature-name--prepared,
-        .voucher-full .signature-name--prepared { min-height: 13pt; padding-top: 1pt; font-size: 11pt; }
+        .voucher-full .signatures td { padding: 8pt 10pt 6pt; }
         .voucher-full .signature-label { font-size: 9pt; }
         .voucher-full .form-meta { margin-top: 14pt; font-size: 8pt; }
         .voucher-full .notice { margin-top: 4pt; font-size: 7pt; }

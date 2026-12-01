@@ -1,7 +1,7 @@
 @php($documentClass = $size === 'full' ? 'voucher-full' : 'voucher-half')
 @php($particularItemCount = max(count($document['items']) + count($document['remarks'] ?? []), 1))
-{{-- Cell height excludes the 3pt top and bottom padding. --}}
-@php($particularRowHeight = $size === 'half' ? max((128 / $particularItemCount) - 6, 0) : null)
+{{-- Cell height excludes the 1pt top and bottom padding. --}}
+@php($particularRowHeight = $size === 'half' ? max((110 / $particularItemCount) - 2, 0) : null)
 <article class="{{ $documentClass }}">
     @if ($size === 'full')
         <p class="full-sheet-label">CONTINUED AS NEEDED</p>
@@ -100,7 +100,7 @@
         <table class="signatures">
             <tbody>
                 <tr>
-                    <td><div class="signature-name signature-name--prepared">{{ $document['prepared_by'] }}</div><div class="signature-label">PREPARED BY:</div></td>
+                    <td><div class="signature-name">{{ $document['prepared_by'] }}</div><div class="signature-label">PREPARED BY:</div></td>
                     <td><div class="signature-name">{{ $document['recommended_by'] ?? '' }}</div><div class="signature-label">RECOMMENDED BY:</div></td>
                     <td><div class="signature-name">{{ $document['noted_by'] ?? '' }}</div><div class="signature-label">NOTED BY:</div></td>
                 </tr>
