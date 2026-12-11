@@ -12,6 +12,7 @@ use App\Models\AuditEvent;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\Voucher;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -25,11 +26,13 @@ class VoucherController extends Controller
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:255'],
             'status' => ['nullable', Rule::in(['draft', 'printed', 'reprint_required', 'cancelled'])],
+            'created_date' => ['nullable', 'date_format:Y-m-d'],
         ]);
         $search = trim($filters['search'] ?? '');
         $status = $filters['status'] ?? null;
+        $createdDate = $filters['created_date'] ?? null;
 
-        $vouchers = Voucher::query()
+        $query = Voucher::query()
             ->select([
                 'id',
                 'voucher_number',
@@ -42,7 +45,16 @@ class VoucherController extends Controller
                 'status',
                 'record_version',
                 'created_at',
-            ])
+            ]);
+
+        if ($createdDate !== null) {
+            $dayStart = CarbonImmutable::parse($createdDate, 'Asia/Manila')->startOfDay();
+            $query->where('created_at', '>=', $dayStart->utc())
+                ->where('created_at', '<', $dayStart->addDay()->utc());
+        }
+
+        $perPage = $createdDate === null ? 15 : 100;
+        $vouchers = $query
             ->when($search !== '', function ($query) use ($search): void {
                 $query->where(function ($query) use ($search): void {
                     $query->where('voucher_number', 'like', "%{$search}%")
@@ -54,7 +66,7 @@ class VoucherController extends Controller
             ->when($status !== null, fn ($query) => $query->where('status', $status))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
-            ->paginate(15)
+            ->paginate($perPage)
             ->withQueryString();
 
         return Inertia::render('Vouchers/Index', [
@@ -62,6 +74,7 @@ class VoucherController extends Controller
             'filters' => [
                 'search' => $search,
                 'status' => $status,
+                'created_date' => $createdDate,
             ],
         ]);
     }

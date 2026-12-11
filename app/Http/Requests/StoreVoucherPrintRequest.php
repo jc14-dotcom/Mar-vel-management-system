@@ -23,7 +23,7 @@ class StoreVoucherPrintRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'voucher_ids' => ['required', 'array', 'min:1', 'max:30'],
+            'voucher_ids' => ['required', 'array', 'min:1', 'max:100'],
             'voucher_ids.*' => ['required', 'integer', 'distinct', 'exists:vouchers,id'],
         ];
     }

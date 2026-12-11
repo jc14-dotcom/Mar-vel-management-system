@@ -3,6 +3,7 @@
 namespace App\Actions\Vouchers;
 
 use App\Models\AppSetting;
+use App\Models\AuditEvent;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Models\VoucherRevision;
@@ -37,14 +38,31 @@ class PrintVouchersAction
 
                 abort_if($vouchers->count() !== count($voucherIds), 404);
                 abort_if(
-                    $vouchers->contains(fn (Voucher $voucher): bool => ! in_array($voucher->status, ['draft', 'reprint_required'], true)),
+                    $vouchers->contains(fn (Voucher $voucher): bool => ! in_array($voucher->status, ['draft', 'reprint_required', 'printed'], true)),
                     409,
-                    'Only draft or reprint-required vouchers can be printed.',
+                    'Only active vouchers can be printed.',
                 );
 
-                $revisions = $vouchers->map(
-                    fn (Voucher $voucher): VoucherRevision => $this->recordPrint->handle($actor, $voucher),
-                );
+                $voucherStatuses = $vouchers->pluck('status', 'id');
+                $printedRevisions = VoucherRevision::query()
+                    ->whereIn('voucher_id', $vouchers->where('status', 'printed')->modelKeys())
+                    ->whereNotNull('printed_at')
+                    ->whereNull('superseded_at')
+                    ->orderByDesc('revision_number')
+                    ->lockForUpdate()
+                    ->get()
+                    ->unique('voucher_id')
+                    ->keyBy('voucher_id');
+                $revisions = $vouchers->map(function (Voucher $voucher) use ($actor, $printedRevisions): VoucherRevision {
+                    if ($voucher->status !== 'printed') {
+                        return $this->recordPrint->handle($actor, $voucher);
+                    }
+
+                    $revision = $printedRevisions->get($voucher->id);
+                    abort_if($revision === null, 409, 'A current printed revision is required before reprinting.');
+
+                    return $revision;
+                });
                 $settings = array_replace(
                     AppSetting::printTemplateDefaults(),
                     AppSetting::query()->where('key', AppSetting::PRINT_TEMPLATE_KEY)->first()?->value ?? [],
@@ -60,9 +78,24 @@ class PrintVouchersAction
                     throw new RuntimeException('The voucher PDF could not be stored.');
                 }
 
-                $revisions->each(fn (VoucherRevision $revision) => $revision->update([
-                    'generated_pdf_path' => $path,
-                ]));
+                $revisions->each(function (VoucherRevision $revision) use ($actor, $path, $voucherStatuses): void {
+                    if ($voucherStatuses->get($revision->voucher_id) === 'printed') {
+                        AuditEvent::create([
+                            'actor_id' => $actor->id,
+                            'action' => 'voucher.reprinted',
+                            'auditable_type' => Voucher::class,
+                            'auditable_id' => $revision->voucher_id,
+                            'metadata' => [
+                                'revision_number' => $revision->revision_number,
+                                'pdf_path' => $path,
+                            ],
+                        ]);
+
+                        return;
+                    }
+
+                    $revision->update(['generated_pdf_path' => $path]);
+                });
 
                 return [
                     'path' => $path,

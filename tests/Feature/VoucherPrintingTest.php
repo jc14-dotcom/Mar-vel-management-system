@@ -2,7 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Vouchers\BuildVoucherRevisionSnapshotAction;
+use App\Models\AuditEvent;
 use App\Models\Permission;
+use App\Models\Project;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\Voucher;
@@ -160,6 +163,79 @@ class VoucherPrintingTest extends TestCase
         $this->assertSame(1, $pdf->getDomPDF()->getCanvas()->get_page_count());
     }
 
+    public function test_batch_print_accepts_100_vouchers(): void
+    {
+        Storage::fake('local');
+        $employee = $this->employeeWithPrintPermission();
+        $project = Project::factory()->create();
+        $vouchers = Voucher::factory()->count(100)->create([
+            'project_id' => $project->id,
+            'project_name_snapshot' => $project->name,
+            'created_by' => $employee->id,
+            'total_amount' => '1.00',
+        ]);
+
+        foreach ($vouchers as $voucher) {
+            $voucher->items()->create([
+                'description' => 'Office supplies',
+                'amount' => '1.00',
+                'line_type' => 'expense',
+                'sort_order' => 0,
+            ]);
+        }
+
+        $pdf = \Mockery::mock(\Barryvdh\DomPDF\PDF::class);
+        $pdf->shouldReceive('setPaper')->once()->with('letter', 'portrait')->andReturnSelf();
+        $pdf->shouldReceive('output')->once()->andReturn('%PDF-1.4 batch');
+        $printedDocumentCount = 0;
+        Pdf::shouldReceive('loadView')
+            ->once()
+            ->withArgs(function (string $viewName, array $viewData) use (&$printedDocumentCount): bool {
+                $printedDocumentCount = array_sum(array_map(
+                    fn (array $sheet): int => count($sheet['documents']),
+                    $viewData['sheets'],
+                ));
+
+                return $viewName === 'vouchers.print';
+            })
+            ->andReturn($pdf);
+
+        $this->actingAs($employee)
+            ->post(route('vouchers.print.store'), ['voucher_ids' => $vouchers->modelKeys()])
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+
+        $this->assertSame(100, $printedDocumentCount);
+        $this->assertSame(100, Voucher::query()->where('status', 'printed')->count());
+        $this->assertSame(100, VoucherRevision::query()->count());
+        $this->assertSame(100, AuditEvent::query()->where('action', 'voucher.printed')->count());
+        Storage::disk('local')->assertExists(VoucherRevision::query()->value('generated_pdf_path'));
+    }
+
+    public function test_batch_print_rejects_101_vouchers_without_creating_history_or_pdfs(): void
+    {
+        Storage::fake('local');
+        $employee = $this->employeeWithPrintPermission();
+        $project = Project::factory()->create();
+        $vouchers = Voucher::factory()->count(101)->create([
+            'project_id' => $project->id,
+            'project_name_snapshot' => $project->name,
+            'created_by' => $employee->id,
+        ]);
+
+        $this->actingAs($employee)
+            ->from('/vouchers')
+            ->post(route('vouchers.print.store'), ['voucher_ids' => $vouchers->modelKeys()])
+            ->assertRedirect('/vouchers')
+            ->assertSessionHasErrors([
+                'voucher_ids' => 'The voucher ids field must not have more than 100 items.',
+            ]);
+
+        $this->assertSame(0, VoucherRevision::query()->count());
+        $this->assertSame(0, AuditEvent::query()->count());
+        $this->assertSame([], Storage::disk('local')->allFiles('vouchers/prints'));
+    }
+
     public function test_printing_two_drafts_persists_one_two_up_pdf_for_both_revisions(): void
     {
         Storage::fake('local');
@@ -189,11 +265,199 @@ class VoucherPrintingTest extends TestCase
         Storage::disk('local')->assertExists($revisions[0]->generated_pdf_path);
     }
 
+    public function test_reprinting_a_printed_voucher_reuses_its_current_revision_and_preserves_history(): void
+    {
+        Storage::fake('local');
+        $employee = $this->employeeWithPrintPermission();
+        $voucher = Voucher::factory()->create([
+            'payee' => 'Current voucher value',
+            'status' => 'printed',
+            'record_version' => 7,
+        ]);
+        $voucher->items()->create([
+            'description' => 'Lighting parts',
+            'amount' => '100.00',
+            'line_type' => 'expense',
+            'sort_order' => 0,
+        ]);
+        $snapshot = app(BuildVoucherRevisionSnapshotAction::class)->handle($voucher);
+        $olderSnapshot = $snapshot;
+        $olderSnapshot['payee'] = 'Superseded snapshot';
+        $snapshot['payee'] = 'Current printed snapshot';
+        $olderPdfPath = 'vouchers/prints/older.pdf';
+        $currentPdfPath = 'vouchers/prints/current.pdf';
+        Storage::disk('local')->put($olderPdfPath, '%PDF-1.4 older');
+        Storage::disk('local')->put($currentPdfPath, '%PDF-1.4 current');
+
+        VoucherRevision::factory()->for($voucher)->for($employee, 'actor')->create([
+            'revision_number' => 1,
+            'snapshot' => $olderSnapshot,
+            'generated_pdf_path' => $olderPdfPath,
+            'printed_at' => now()->subMinutes(2),
+            'superseded_at' => now()->subMinute(),
+        ]);
+        $currentRevision = VoucherRevision::factory()->for($voucher)->for($employee, 'actor')->create([
+            'revision_number' => 2,
+            'snapshot' => $snapshot,
+            'generated_pdf_path' => $currentPdfPath,
+            'printed_at' => now()->subMinute(),
+            'superseded_at' => null,
+        ]);
+
+        $pdf = \Mockery::mock(\Barryvdh\DomPDF\PDF::class);
+        $pdf->shouldReceive('setPaper')->once()->with('letter', 'portrait')->andReturnSelf();
+        $pdf->shouldReceive('output')->once()->andReturn('%PDF-1.4 reprint');
+        $printedDocuments = [];
+        Pdf::shouldReceive('loadView')
+            ->once()
+            ->withArgs(function (string $viewName, array $viewData) use (&$printedDocuments): bool {
+                $printedDocuments = $viewData['sheets'][0]['documents'];
+
+                return $viewName === 'vouchers.print';
+            })
+            ->andReturn($pdf);
+
+        $response = $this->actingAs($employee)
+            ->post(route('vouchers.print.store'), ['voucher_ids' => [$voucher->id]]);
+
+        $response->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+        $this->assertSame('Current printed snapshot', $printedDocuments[0]['payee']);
+        $this->assertDatabaseCount('voucher_revisions', 2);
+        $this->assertDatabaseHas('vouchers', [
+            'id' => $voucher->id,
+            'status' => 'printed',
+            'record_version' => 7,
+        ]);
+        $this->assertSame($currentPdfPath, $currentRevision->fresh()->generated_pdf_path);
+        Storage::disk('local')->assertExists($olderPdfPath);
+        Storage::disk('local')->assertExists($currentPdfPath);
+
+        $reprintEvent = AuditEvent::query()
+            ->where('auditable_type', Voucher::class)
+            ->where('auditable_id', $voucher->id)
+            ->where('action', 'voucher.reprinted')
+            ->sole();
+        $this->assertSame($employee->id, $reprintEvent->actor_id);
+        $this->assertSame(2, $reprintEvent->metadata['revision_number']);
+        $this->assertNotSame($currentPdfPath, $reprintEvent->metadata['pdf_path']);
+        Storage::disk('local')->assertExists($reprintEvent->metadata['pdf_path']);
+    }
+
+    public function test_batch_print_includes_printed_vouchers_without_changing_their_revision(): void
+    {
+        Storage::fake('local');
+        $employee = $this->employeeWithPrintPermission();
+        $draft = Voucher::factory()->create([
+            'payee' => 'Draft voucher',
+            'record_version' => 1,
+        ]);
+        $draft->items()->create([
+            'description' => 'Office supplies',
+            'amount' => '42.00',
+            'line_type' => 'expense',
+            'sort_order' => 0,
+        ]);
+        $printed = Voucher::factory()->create([
+            'payee' => 'Current voucher value',
+            'status' => 'printed',
+            'record_version' => 5,
+        ]);
+        $printed->items()->create([
+            'description' => 'Office supplies',
+            'amount' => '58.00',
+            'line_type' => 'expense',
+            'sort_order' => 0,
+        ]);
+        $snapshot = app(BuildVoucherRevisionSnapshotAction::class)->handle($printed);
+        $snapshot['payee'] = 'Already printed snapshot';
+        $originalPdfPath = 'vouchers/prints/original.pdf';
+        Storage::disk('local')->put($originalPdfPath, '%PDF-1.4 original');
+        $printedRevision = VoucherRevision::factory()->for($printed)->for($employee, 'actor')->create([
+            'revision_number' => 3,
+            'snapshot' => $snapshot,
+            'generated_pdf_path' => $originalPdfPath,
+            'printed_at' => now()->subMinute(),
+            'superseded_at' => null,
+        ]);
+
+        $pdf = \Mockery::mock(\Barryvdh\DomPDF\PDF::class);
+        $pdf->shouldReceive('setPaper')->once()->with('letter', 'portrait')->andReturnSelf();
+        $pdf->shouldReceive('output')->once()->andReturn('%PDF-1.4 batch');
+        $printedDocuments = [];
+        Pdf::shouldReceive('loadView')
+            ->once()
+            ->withArgs(function (string $viewName, array $viewData) use (&$printedDocuments): bool {
+                $printedDocuments = $viewData['sheets'][0]['documents'];
+
+                return $viewName === 'vouchers.print';
+            })
+            ->andReturn($pdf);
+
+        $response = $this->actingAs($employee)
+            ->post(route('vouchers.print.store'), ['voucher_ids' => [$draft->id, $printed->id]]);
+
+        $response->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+        $this->assertSame(['Draft voucher', 'Already printed snapshot'], array_column($printedDocuments, 'payee'));
+        $this->assertDatabaseHas('vouchers', [
+            'id' => $draft->id,
+            'status' => 'printed',
+            'record_version' => 2,
+        ]);
+        $this->assertDatabaseHas('vouchers', [
+            'id' => $printed->id,
+            'status' => 'printed',
+            'record_version' => 5,
+        ]);
+        $this->assertDatabaseCount('voucher_revisions', 2);
+        $this->assertSame($originalPdfPath, $printedRevision->fresh()->generated_pdf_path);
+        Storage::disk('local')->assertExists($originalPdfPath);
+
+        $batchPath = $draft->revisions()->sole()->generated_pdf_path;
+        $this->assertNotNull($batchPath);
+        Storage::disk('local')->assertExists($batchPath);
+        $reprintEvent = AuditEvent::query()
+            ->where('auditable_type', Voucher::class)
+            ->where('auditable_id', $printed->id)
+            ->where('action', 'voucher.reprinted')
+            ->sole();
+        $this->assertSame(3, $reprintEvent->metadata['revision_number']);
+        $this->assertSame($batchPath, $reprintEvent->metadata['pdf_path']);
+    }
+
+    public function test_batch_print_rejects_cancelled_vouchers_without_creating_history_or_pdfs(): void
+    {
+        Storage::fake('local');
+        $employee = $this->employeeWithPrintPermission();
+        $voucher = Voucher::factory()->create([
+            'status' => 'cancelled',
+            'record_version' => 2,
+        ]);
+
+        $this->actingAs($employee)
+            ->post(route('vouchers.print.store'), ['voucher_ids' => [$voucher->id]])
+            ->assertConflict();
+
+        $this->assertDatabaseHas('vouchers', [
+            'id' => $voucher->id,
+            'status' => 'cancelled',
+            'record_version' => 2,
+        ]);
+        $this->assertDatabaseCount('voucher_revisions', 0);
+        $this->assertDatabaseCount('audit_events', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles('vouchers/prints'));
+    }
+
     public function test_employees_without_print_permission_cannot_generate_voucher_pdfs(): void
     {
         $this->seed();
         $employee = User::factory()->create();
-        $employee->roles()->attach(Role::query()->where('name', 'employee')->firstOrFail());
+        $employeeRole = Role::query()->where('name', 'employee')->firstOrFail();
+        $employee->roles()->attach($employeeRole);
+        $employeeRole->permissions()->detach(
+            Permission::query()->where('name', 'vouchers.print')->firstOrFail(),
+        );
         $voucher = Voucher::factory()->create();
 
         $this->actingAs($employee)

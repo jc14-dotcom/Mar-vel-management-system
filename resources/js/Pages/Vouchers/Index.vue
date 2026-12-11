@@ -5,7 +5,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import type { PageProps } from '@/types';
 import { useRealtimeUpdates } from '@/useRealtimeUpdates';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 interface VoucherRow {
     id: number;
@@ -38,18 +38,20 @@ interface PaginatedVouchers {
 
 const props = defineProps<{
     vouchers: PaginatedVouchers;
-    filters: { search: string; status: string | null };
+    filters: { search: string; status: string | null; created_date: string | null };
 }>();
 
 const page = usePage<PageProps>();
 const search = ref(props.filters.search);
 const status = ref(props.filters.status ?? '');
+const createdDate = ref(props.filters.created_date ?? '');
+let searchDebounce: ReturnType<typeof setTimeout> | undefined;
 const selectedVoucherIds = ref<number[]>([]);
 const csrfToken = typeof document === 'undefined'
     ? ''
     : document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
 const selectableVouchers = computed(() => props.vouchers.data.filter((voucher) =>
-    ['draft', 'reprint_required'].includes(voucher.status),
+    ['draft', 'reprint_required', 'printed'].includes(voucher.status),
 ));
 const allSelectableVouchersSelected = computed(() => selectableVouchers.value.length > 0
     && selectableVouchers.value.every((voucher) => selectedVoucherIds.value.includes(voucher.id)));
@@ -63,9 +65,15 @@ const paginationLabel = (label: string) => label
     .replace('Next &raquo;', 'Next');
 
 const applyFilters = () => {
+    if (searchDebounce !== undefined) {
+        clearTimeout(searchDebounce);
+        searchDebounce = undefined;
+    }
+
     router.get(route('vouchers.index'), {
         search: search.value.trim() || undefined,
         status: status.value || undefined,
+        created_date: createdDate.value || undefined,
     }, {
         preserveState: true,
         preserveScroll: true,
@@ -76,9 +84,27 @@ const applyFilters = () => {
 const clearFilters = () => {
     search.value = '';
     status.value = '';
+    createdDate.value = '';
     selectedVoucherIds.value = [];
     applyFilters();
 };
+
+watch(search, () => {
+    if (searchDebounce !== undefined) {
+        clearTimeout(searchDebounce);
+    }
+
+    searchDebounce = setTimeout(() => {
+        searchDebounce = undefined;
+        applyFilters();
+    }, 300);
+}, { flush: 'sync' });
+
+onBeforeUnmount(() => {
+    if (searchDebounce !== undefined) {
+        clearTimeout(searchDebounce);
+    }
+});
 
 const toggleAllSelectableVouchers = () => {
     selectedVoucherIds.value = allSelectableVouchersSelected.value
@@ -140,12 +166,12 @@ onReconnect(refreshVouchers);
                                 </span>
                                 <h2 id="voucher-list-heading" class="font-semibold text-[#16201d]">Voucher register</h2>
                             </div>
-                            <p class="mt-2 text-sm text-[#63716c]">Search by voucher number, payee, project, or category.</p>
+                            <p class="mt-2 text-sm text-[#63716c]">Search by voucher number, payee, project, or category; filter by the day it was entered.</p>
                         </div>
                         <p class="text-xs font-semibold text-[#8a9790]">{{ paginationSummary }}</p>
                     </div>
 
-                    <form class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto]" role="search" @submit.prevent="applyFilters">
+                    <form class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_12rem_auto]" role="search" @submit.prevent="applyFilters">
                         <label for="voucher-search" class="sr-only">Search vouchers</label>
                         <div class="relative min-w-0">
                             <Icon name="search" :size="18" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8a9790]" />
@@ -170,6 +196,14 @@ onReconnect(refreshVouchers);
                             <option value="reprint_required">Reprint required</option>
                             <option value="cancelled">Cancelled</option>
                         </select>
+                        <label class="sr-only" for="voucher-created-date">Created on</label>
+                        <input
+                            id="voucher-created-date"
+                            v-model="createdDate"
+                            type="date"
+                            aria-label="Created on"
+                            class="min-h-11 rounded-xl border-[#d7e2da] bg-[#f8faf8] px-4 py-2 text-sm focus:border-[#16483d] focus:ring-[#16483d]"
+                        >
                         <button class="min-h-11 rounded-xl bg-[#16483d] px-5 py-2 text-sm font-semibold text-white hover:bg-[#0f382f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b44e]" type="submit">
                             Search
                         </button>
@@ -212,7 +246,7 @@ onReconnect(refreshVouchers);
                         class="flex flex-col gap-4 px-5 py-5 sm:px-7 lg:flex-row lg:items-center lg:justify-between"
                     >
                         <label
-                            v-if="page.props.auth.can.printVouchers && ['draft', 'reprint_required'].includes(voucher.status)"
+                            v-if="page.props.auth.can.printVouchers && ['draft', 'reprint_required', 'printed'].includes(voucher.status)"
                             class="flex shrink-0 items-center gap-2 text-xs font-medium text-[#63716c]"
                         >
                             <input

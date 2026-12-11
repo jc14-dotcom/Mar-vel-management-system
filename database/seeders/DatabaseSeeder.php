@@ -49,6 +49,7 @@ class DatabaseSeeder extends Seeder
             'vouchers.view',
             'vouchers.create',
             'vouchers.edit',
+            'vouchers.print',
         ])->get());
     }
 }

@@ -35,7 +35,7 @@ The application and Git repository already exist. “Implemented” below means 
 - Build a LAN-only Laravel modular monolith on the required shared Windows PC. Use Laravel 13, Vue 3 with Inertia, MySQL, Laravel Reverb, and Echo. Do not introduce microservices.
 - Inertia and Laravel web routes handle application requests. Do not add a separate REST API in Phase 1. Revisit this only if another client or integration is approved.
 - Use app-managed employee accounts. No public sign-up. The Super Admin manages accounts, permissions, settings, and project maintenance.
-- All employees can view, create, and edit shared vouchers by default. Permission controls can restrict users. Separate vouchers can be created concurrently; stale edits to the same voucher must be detected and rejected with a reload prompt.
+- All employees can view, create, edit, and print shared vouchers by default. Permission controls can restrict users. Separate vouchers can be created concurrently; stale edits to the same voucher must be detected and rejected with a reload prompt.
 - Assign `DV-YYYY-####` when the voucher is first saved, based on the system entry year. Backdating the voucher date must not change its number. Never reuse a cancelled number.
 - Keep the voucher date separate from system creation, update, print, and audit timestamps.
 - `Prepared By` starts with the logged-in account name but is editable. Store the actual creator account independently and immutably.
@@ -77,14 +77,14 @@ The application and Git repository already exist. “Implemented” below means 
 - Add app-managed user accounts with active/disabled state and a safe Super Admin bootstrap process. Never ship a shared default password or public account-registration flow.
 - Implement Super Admin and Employee roles plus explicit permissions for voucher view, create, edit, print, export, cancel, account administration, project administration, and settings.
 - Use `spatie/laravel-permission` for role and permission relationships while keeping app-managed account creation, temporary-password enforcement, and the existing audit event contract.
-- Give employees view/create/edit access to shared vouchers by default. Keep permission administration Super Admin-only. Record permission changes in the audit history.
+- Give employees view/create/edit/print access to shared vouchers by default. Keep permission administration Super Admin-only. Record permission changes in the audit history.
 - Use Laravel policies or gates for every protected action. Frontend visibility is a usability aid, never the authorization boundary.
 - Prefill `Prepared By` from the authenticated user, allow an authorized employee to edit that display value, and retain `created_by` as the actual account that saved the voucher.
 
 **Exit checks:**
 
 - Unauthenticated requests cannot reach voucher or project data.
-- The permission matrix is checked for employee and Super Admin accounts, including denied actions.
+- Employee and Super Admin accounts can print; accounts without `vouchers.print` are still denied.
 - Prepared By can be edited while the creator identity remains attributable in the audit record.
 
 ## Stage 2 — Projects and Form Settings
@@ -151,7 +151,7 @@ The application and Git repository already exist. “Implemented” below means 
 
 **Tasks:**
 
-- Build Inertia/Vue pages for the voucher list, search/filter, create/edit form, activity history, project autocomplete, and permission-controlled actions. Keep the editor wide enough to use available screen space while preserving the office form's print layout.
+- Build Inertia/Vue pages for the voucher list, search/filter, create/edit form, activity history, project autocomplete, and permission-controlled actions. Filter the list by the system creation date in Asia/Manila across all users, separately from `voucher_date`; preserve this filter with search/status and pagination and show 100 results per filtered page for batch selection. Keep the editor wide enough to use available screen space while preserving the office form's print layout.
 - Align field labels and underline rules horizontally. Keep Paid To and the non-wrapping full month-name date visible together. Place Project and Scope of Work on one row, separated by a dash, with independent underlines and the exact `scope of work` placeholder. Do not render or submit the expense category.
 - Let users explicitly choose an expense, deduction, or description-only heading row. Keep heading amounts empty and omit them from the total preview; require amounts for expenses/deductions and prevent saving a voucher that has no monetary row.
 - Allow ordered remark rows beneath particulars and before the total, each with text and a black/red presentation-color choice. Do not expose remark author/time as editable fields; omitted remarks preserve the current list and a submitted list synchronizes it (`[]` clears it).
@@ -169,6 +169,7 @@ The application and Git repository already exist. “Implemented” below means 
 - Two browser sessions see newly created and updated vouchers without manual full-page refresh under normal LAN operation.
 - Unauthorized users cannot subscribe to protected channels or receive voucher data.
 - If Reverb disconnects, saving and viewing still work through the application; clients refresh after reconnection.
+- Filtering by creation date uses Asia/Manila day boundaries against `created_at`, includes matching vouchers from all users regardless of `voucher_date`, and preserves search/status through pagination.
 
 ## Stage 6 — Print Layout and PDF
 
@@ -181,6 +182,7 @@ The application and Git repository already exist. “Implemented” below means 
 - Render amount-free headings without an amount, then render ordered black/red remarks in the particulars column before the total. Read remarks from the immutable voucher revision snapshot; preserve earlier snapshots and generated PDFs after edits.
 - Display the project and scope together on one row, separated by a dash; retain category separately in storage and omit it from the editor and newly generated printouts. Show dates with the full month name. Center and uppercase the printed names without changing stored names. Keep voucher revision distinct from form-template revision.
 - Generate PDF output with the selected PHP Dompdf wrapper and store each generated unsigned PDF privately by voucher revision. The Print action should print the same generated PDF used for preview/download.
+- Allow individual and batch reprinting of printed vouchers from their latest active revision, with batches limited to 100 voucher IDs. Reprints must not change voucher status, record version, revision count, or the original revision PDF; retain the new batch PDF separately and reference it in a `voucher.reprinted` audit event. Keep cancelled vouchers unprintable.
 - Lay out two half-Letter vouchers vertically on one Letter-sized short-bond sheet when both fit, with a cut guide. If a voucher needs more than half a sheet, allocate it a full sheet and start the next voucher on a fresh sheet.
 - Continue very long vouchers onto full short-bond sheets, repeat the voucher number, and keep the total and signature block together on the final sheet. Preserve readable type; do not shrink text to force-fit.
 
@@ -192,6 +194,8 @@ The application and Git repository already exist. “Implemented” below means 
 - Confirm each nullable optional printed name appears in its matching cell, and legacy payment-type values still produce the fixed `full/partial` wording.
 - Confirm generated printouts center and uppercase printed names and omit expense category while retaining existing category values in storage and future exports.
 - Confirm the PDF preview and Print action produce the same layout and that totals/signatures are not split incorrectly.
+- Confirm a batch of 100 vouchers is accepted, a batch of 101 is rejected without side effects, and server-side permission/cancelled-voucher checks remain enforced.
+- Confirm a printed voucher can be reprinted individually and in a mixed batch without changing its current revision or original PDF, and that cancelled vouchers remain excluded.
 
 ## Stage 7 — Search and Excel Export
 

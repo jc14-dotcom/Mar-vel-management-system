@@ -18,6 +18,7 @@ class SpatiePermissionTest extends TestCase
         $user->assignRole('employee');
 
         $this->assertTrue($user->fresh()->hasPermission('vouchers.view'));
+        $this->assertTrue($user->fresh()->hasPermission('vouchers.print'));
         $this->assertFalse($user->fresh()->hasPermission('accounts.manage'));
     }
 }

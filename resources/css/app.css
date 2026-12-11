@@ -1,5 +1,29 @@
 @import 'tailwindcss';
 
+@font-face {
+    font-family: 'Figtree';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('../fonts/Figtree-Regular.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: 'Figtree';
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url('../fonts/Figtree-Medium.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: 'Figtree';
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url('../fonts/Figtree-SemiBold.woff2') format('woff2');
+}
+
 @theme {
     --font-sans: 'Figtree', ui-sans-serif, system-ui, sans-serif;
     --color-ink: #16201d;

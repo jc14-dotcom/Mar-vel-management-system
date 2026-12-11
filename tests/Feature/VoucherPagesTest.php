@@ -74,6 +74,116 @@ class VoucherPagesTest extends TestCase
                 ->where('vouchers.data.0.status', 'cancelled'));
     }
 
+    public function test_voucher_list_filters_by_creation_date_in_asia_manila_time(): void
+    {
+        $employee = $this->employee();
+        $otherUser = User::factory()->create();
+
+        Voucher::factory()->create([
+            'voucher_number' => 'DV-2026-0001',
+            'voucher_date' => '2020-01-02',
+            'payee' => 'Northwind Supplies',
+            'status' => 'draft',
+            'created_at' => '2026-12-10 16:00:00',
+            'created_by' => $employee->id,
+        ]);
+        Voucher::factory()->create([
+            'voucher_number' => 'DV-2026-0002',
+            'voucher_date' => '2026-12-10',
+            'payee' => 'Northwind Tools',
+            'status' => 'draft',
+            'created_at' => '2026-12-11 15:59:59',
+            'created_by' => $otherUser->id,
+        ]);
+        Voucher::factory()->create([
+            'voucher_number' => 'DV-2026-0003',
+            'payee' => 'Northwind Before Day',
+            'status' => 'draft',
+            'created_at' => '2026-12-10 15:59:59',
+        ]);
+        Voucher::factory()->create([
+            'voucher_number' => 'DV-2026-0004',
+            'payee' => 'Northwind After Day',
+            'status' => 'draft',
+            'created_at' => '2026-12-11 16:00:00',
+        ]);
+        Voucher::factory()->create([
+            'voucher_number' => 'DV-2026-0005',
+            'payee' => 'Different Supplier',
+            'status' => 'draft',
+            'created_at' => '2026-12-11 08:00:00',
+        ]);
+        Voucher::factory()->create([
+            'voucher_number' => 'DV-2026-0006',
+            'payee' => 'Northwind Printed',
+            'status' => 'printed',
+            'created_at' => '2026-12-11 08:00:00',
+        ]);
+
+        $this->actingAs($employee)
+            ->get('/vouchers?created_date=2026-12-11&search=Northwind&status=draft')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->component('Vouchers/Index')
+                ->where('filters.created_date', '2026-12-11')
+                ->where('filters.search', 'Northwind')
+                ->where('filters.status', 'draft')
+                ->where('vouchers.total', 2)
+                ->where('vouchers.data.0.voucher_number', 'DV-2026-0002')
+                ->where('vouchers.data.1.voucher_number', 'DV-2026-0001'));
+    }
+
+    public function test_creation_date_filter_paginates_100_results_and_preserves_the_filter(): void
+    {
+        $employee = $this->employee();
+        $project = Project::factory()->create();
+        Voucher::factory()->count(101)->create([
+            'payee' => 'Northwind Supplies',
+            'status' => 'draft',
+            'created_at' => '2026-12-11 00:00:00',
+            'created_by' => $employee->id,
+            'project_id' => $project->id,
+            'project_name_snapshot' => $project->name,
+        ]);
+        $nextPageQuery = [];
+
+        $this->actingAs($employee)
+            ->get('/vouchers?created_date=2026-12-11&search=Northwind&status=draft')
+            ->assertSuccessful()
+            ->assertInertia(function ($page) use (&$nextPageQuery): void {
+                $page->component('Vouchers/Index')
+                    ->where('filters.created_date', '2026-12-11')
+                    ->where('filters.search', 'Northwind')
+                    ->where('filters.status', 'draft')
+                    ->where('vouchers.current_page', 1)
+                    ->where('vouchers.per_page', 100)
+                    ->where('vouchers.total', 101)
+                    ->has('vouchers.data', 100)
+                    ->where('vouchers.next_page_url', function (string $url) use (&$nextPageQuery): bool {
+                        parse_str((string) parse_url($url, PHP_URL_QUERY), $nextPageQuery);
+
+                        return true;
+                    });
+            });
+
+        $this->assertSame('2026-12-11', $nextPageQuery['created_date']);
+        $this->assertSame('Northwind', $nextPageQuery['search']);
+        $this->assertSame('draft', $nextPageQuery['status']);
+        $this->assertSame('2', $nextPageQuery['page']);
+
+        $this->actingAs($employee)
+            ->get('/vouchers?created_date=2026-12-11&search=Northwind&status=draft&page=2')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.created_date', '2026-12-11')
+                ->where('filters.search', 'Northwind')
+                ->where('filters.status', 'draft')
+                ->where('vouchers.current_page', 2)
+                ->where('vouchers.per_page', 100)
+                ->where('vouchers.total', 101)
+                ->has('vouchers.data', 1));
+    }
+
     public function test_voucher_pages_enforce_view_create_and_edit_permissions(): void
     {
         $employee = $this->employee();
@@ -173,7 +283,7 @@ class VoucherPagesTest extends TestCase
                 ->where('printSettings.company_name', 'Mar-Vel Construction & Supply')
                 ->where('printSettings.form_number', 'MCS-OP-ACC-01F3')
                 ->where('printSettings.template_revision', '0')
-                ->where('auth.can.printVouchers', false));
+                ->where('auth.can.printVouchers', true));
     }
 
     public function test_voucher_editor_receives_version_items_and_active_projects(): void

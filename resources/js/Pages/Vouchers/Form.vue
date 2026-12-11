@@ -137,7 +137,7 @@ const canGeneratePdf = computed(() =>
     page.props.auth.can.printVouchers
     && isEditing.value
     && !isCancelled.value
-    && ['draft', 'reprint_required'].includes(props.voucher?.status ?? '')
+    && ['draft', 'reprint_required', 'printed'].includes(props.voucher?.status ?? '')
     && !form.isDirty
     && !form.processing);
 const csrfToken = typeof document === 'undefined'
@@ -448,7 +448,7 @@ onBeforeUnmount(removeInvalidListener);
                         <input type="hidden" name="voucher_ids[]" :value="voucher.id">
                         <button type="submit" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#202522] px-4 py-2 text-sm font-semibold text-white hover:bg-[#39423d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b44e]">
                             <Icon name="file-text" :size="16" />
-                            Preview and print
+                            {{ voucher.status === 'printed' ? 'Print again' : 'Preview and print' }}
                         </button>
                     </form>
                     <a
